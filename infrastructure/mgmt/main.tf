@@ -19,4 +19,51 @@ module "argocd" {
   server_service_type = "NodePort"
   server_nodeport     = 30080
   enable_insecure     = true # For local management without TLS
+
+  # Lab sizing for the hub ArgoCD (6 apps across 2 clusters). Requests are
+  # ~measured idle usage; limits leave headroom for sync/render spikes.
+  # Chart defaults (no requests, 20/10 processors, 120s reconcile) are
+  # sized for hundreds of apps.
+  values_override = yamlencode({
+    controller = {
+      resources = {
+        requests = { cpu = "50m", memory = "192Mi" }
+        limits   = { memory = "512Mi" }
+      }
+    }
+    repoServer = {
+      resources = {
+        requests = { cpu = "20m", memory = "64Mi" }
+        limits   = { memory = "512Mi" }
+      }
+    }
+    server = {
+      resources = {
+        requests = { cpu = "10m", memory = "48Mi" }
+        limits   = { memory = "256Mi" }
+      }
+    }
+    applicationSet = {
+      resources = {
+        requests = { cpu = "10m", memory = "48Mi" }
+        limits   = { memory = "256Mi" }
+      }
+    }
+    redis = {
+      resources = {
+        requests = { cpu = "10m", memory = "16Mi" }
+        limits   = { memory = "128Mi" }
+      }
+    }
+    configs = {
+      cm = {
+        "timeout.reconciliation" = "300s"
+      }
+      params = {
+        "controller.status.processors"    = 10
+        "controller.operation.processors" = 5
+        "reposerver.parallelism.limit"    = 2
+      }
+    }
+  })
 }

@@ -43,3 +43,27 @@ variable "gateway_api_version" {
   type        = string
   default     = "v1.6.1"
 }
+
+variable "istiod_replicas" {
+  description = "Number of istiod replicas (ignored when autoscaling is enabled)"
+  type        = number
+  default     = 1
+}
+
+variable "istiod_autoscale_enabled" {
+  description = "Enable the istiod HorizontalPodAutoscaler (needs metrics-server)"
+  type        = bool
+  default     = false
+}
+
+variable "istiod_resources" {
+  description = "istiod container resources. Lab default is sized from measured usage (~85Mi idle) rather than the chart's 500m/2Gi request."
+  type = object({
+    requests = map(string)
+    limits   = optional(map(string), {})
+  })
+  default = {
+    requests = { cpu = "50m", memory = "128Mi" }
+    limits   = { memory = "512Mi" }
+  }
+}

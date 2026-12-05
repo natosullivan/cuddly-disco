@@ -62,6 +62,15 @@ resource "helm_release" "istiod" {
     value = "true"
   }
 
+  # Sizing: chart defaults (500m/2Gi request, HPA 1-5) are production-scale
+  # and the HPA can't act without metrics-server. Lab defaults are set in
+  # variables.tf; override per environment as needed.
+  values = [yamlencode({
+    replicaCount     = var.istiod_replicas
+    autoscaleEnabled = var.istiod_autoscale_enabled
+    resources        = var.istiod_resources
+  })]
+
   depends_on = [helm_release.istio_base]
 
   wait          = true
