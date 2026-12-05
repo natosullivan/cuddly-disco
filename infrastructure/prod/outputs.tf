@@ -15,7 +15,7 @@ output "cluster_endpoint" {
 
 output "cluster_endpoint_internal" {
   description = "Kubernetes API server endpoint (internal/Docker network)"
-  value       = "https://${module.k8s.cluster_name}-control-plane:6443"
+  value       = module.k8s.cluster_endpoint_internal
 }
 
 output "kubeconfig" {

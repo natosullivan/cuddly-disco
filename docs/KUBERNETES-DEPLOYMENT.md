@@ -20,7 +20,16 @@ This document describes how to deploy cuddly-disco to Kubernetes using ArgoCD fo
 ### Terraform Modules (`infrastructure/modules/`)
 
 **k8s Module:**
-- Creates Kind (Kubernetes in Docker) clusters locally
+- Creates local clusters with **k3d** (k3s in Docker, default) or **Kind**
+  - Select with `cluster_provider` (`TF_VAR_cluster_provider`) or `deploy-clusters.sh --provider kind|k3d`
+  - k3d: k3s `v1.37.3-k3s1`, single-process control plane (SQLite instead of etcd);
+    traefik, servicelb and the bundled Gateway API CRDs are disabled so Istio owns ingress.
+    Measured ~22% less memory and ~35% less CPU than Kind for the full 3-cluster lab
+    (see `infrastructure/benchmarks/`)
+  - Kind: `kindest/node:v1.37.0`, kubeadm control plane (closest to upstream/managed clusters)
+  - k3d clusters share the `cuddly-lab` Docker network so the mgmt ArgoCD reaches dev/prod by container name
+- Host access is identical for both providers (same host ports, hostnames and kubeconfig paths);
+  only the kubeconfig context name differs (`k3d-kind-dev` vs `kind-kind-dev`)
 - Configurable node count, Kubernetes version, port mappings
 - Auto-generates kubeconfig at `~/.kube/kind-{cluster-name}`
 - Default port mappings: 30080 (ArgoCD UI), 30001 (Gateway API → host 3000)
@@ -42,7 +51,7 @@ This document describes how to deploy cuddly-disco to Kubernetes using ArgoCD fo
 ### Environment Configurations
 
 **Dev Environment (`infrastructure/dev/`):**
-- Creates single-node Kind cluster (control-plane only)
+- Creates single-node cluster (control-plane only)
 - Installs ArgoCD automatically (insecure mode)
 - Installs Istio with Gateway hostname: `dev.cuddly-disco.ai.localhost`
 - Port mappings:
@@ -50,7 +59,7 @@ This document describes how to deploy cuddly-disco to Kubernetes using ArgoCD fo
   - Gateway API: NodePort 30001 → host 3000
 
 **Prod Environment (`infrastructure/prod/`):**
-- Creates multi-node Kind cluster (1 control-plane + 2 workers)
+- Creates multi-node cluster (1 control-plane + 2 workers)
 - Installs ArgoCD automatically (TLS enabled)
 - Installs Istio with Gateway hostname: `cuddly-disco.ai.localhost`
 - Port mappings (different from dev to avoid conflicts):
@@ -59,7 +68,7 @@ This document describes how to deploy cuddly-disco to Kubernetes using ArgoCD fo
 - Production-ready configuration for local testing
 
 **LocalDev Environment (`infrastructure/localdev/`):**
-- Creates single-node Kind cluster (control-plane only)
+- Creates single-node cluster (control-plane only)
 - **No ArgoCD** - Optimized for direct kubectl/helm deployment
 - Installs Istio with Gateway hostname: `localdev.cuddly-disco.ai.localhost`
 - Port mappings (avoids conflicts with other clusters):
@@ -1296,7 +1305,7 @@ curl -v -H "Host: dev.cuddly-disco.ai.localhost" http://localhost:3000/team-a
 
 **NodePort:** Exposes service on static port on each node (30000-32767 range)
 - Istio Gateway uses NodePort 30001 for external access
-- Kind maps NodePort to host via extra_port_mappings (dev: 3000, prod: 3001)
+- The cluster node maps NodePort to host via extra_port_mappings (dev: 3000, prod: 3001)
 - ArgoCD uses NodePort 30080 mapped to host (dev: 30080, prod: 30081)
 
 ### Gateway API Concepts

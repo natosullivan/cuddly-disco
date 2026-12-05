@@ -37,3 +37,9 @@ variable "gateway_hostname" {
   type        = string
   default     = "localdev.cuddly-disco.ai.localhost"
 }
+
+variable "cluster_provider" {
+  description = "Cluster provider: kind or k3d (set TF_VAR_cluster_provider or use deploy-clusters.sh --provider)"
+  type        = string
+  default     = "k3d"
+}

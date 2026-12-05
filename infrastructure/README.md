@@ -72,7 +72,7 @@ infrastructure/
 │   ├── variables.tf
 │   └── terraform.tfvars
 ├── modules/                     # Reusable Terraform modules
-│   ├── k8s/                     # Kind cluster module
+│   ├── k8s/                     # Cluster module (k3d default, or Kind)
 │   ├── argocd/                  # ArgoCD installation module
 │   └── istio/                   # Istio + Gateway API module
 └── smoke-tests/                 # Smoke test framework

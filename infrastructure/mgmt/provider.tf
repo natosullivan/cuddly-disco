@@ -23,7 +23,7 @@ provider "argocd" {
   password = data.kubernetes_secret.argocd_admin.data["password"]
 
   port_forward_with_namespace = "argocd"
-  insecure                   = true
+  insecure                    = true
   plain_text                  = true
   grpc_web                    = true
 

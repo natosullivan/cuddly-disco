@@ -8,6 +8,7 @@
 #   ./deploy-clusters.sh --exclude mgmt           # Skip mgmt cluster
 #   ./deploy-clusters.sh --clusters dev           # Deploy only dev cluster
 #   ./deploy-clusters.sh --mode single            # Use single-cluster ArgoCD mode
+#   ./deploy-clusters.sh --provider kind          # Use Kind instead of k3d (default)
 #   ./deploy-clusters.sh --skip-apps              # Only deploy infrastructure, skip apps
 #   ./deploy-clusters.sh --infra-only             # Same as --skip-apps
 #   ./deploy-clusters.sh --help                   # Show help
@@ -30,6 +31,7 @@ CLUSTERS_TO_DEPLOY=("dev" "prod" "mgmt")
 EXCLUDED_CLUSTERS=()
 DEPLOYMENT_MODE="multi"  # "multi" or "single"
 SKIP_APPS=false
+CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-k3d}"  # "k3d" (default) or "kind"
 START_TIME=$(date +%s)
 
 # Print colored message
@@ -67,6 +69,10 @@ Options:
                         multi  = ApplicationSet deployed to mgmt cluster
                         single = Applications deployed directly to each cluster
 
+  --provider <name>     Cluster provider: "k3d" (default) or "kind"
+                        k3d runs k3s (single-process control plane, ~22% less memory);
+                        kind runs a kubeadm control plane
+
   --skip-apps           Skip application deployment (infrastructure only)
   --infra-only          Same as --skip-apps
 
@@ -94,6 +100,7 @@ Examples:
 
 Environment Variables:
   DEPLOYMENT_MODE       Override deployment mode (multi or single)
+  CLUSTER_PROVIDER      Override cluster provider (kind or k3d)
 
 EOF
 }
@@ -114,6 +121,14 @@ parse_args() {
                 DEPLOYMENT_MODE="$2"
                 if [[ "$DEPLOYMENT_MODE" != "multi" && "$DEPLOYMENT_MODE" != "single" ]]; then
                     print_msg "$RED" "ERROR: Invalid mode '$DEPLOYMENT_MODE'. Must be 'multi' or 'single'"
+                    exit 1
+                fi
+                shift 2
+                ;;
+            --provider)
+                CLUSTER_PROVIDER="$2"
+                if [[ "$CLUSTER_PROVIDER" != "kind" && "$CLUSTER_PROVIDER" != "k3d" ]]; then
+                    print_msg "$RED" "ERROR: Invalid provider '$CLUSTER_PROVIDER'. Must be 'kind' or 'k3d'"
                     exit 1
                 fi
                 shift 2
@@ -148,7 +163,8 @@ parse_args() {
 # Check if cluster exists (Docker container running)
 cluster_exists() {
     local cluster_name=$1
-    docker ps --format '{{.Names}}' | grep -q "kind-${cluster_name}-control-plane"
+    # Kind: kind-<name>-control-plane, k3d: k3d-kind-<name>-server-0
+    docker ps --format '{{.Names}}' | grep -qE "^(kind-${cluster_name}-control-plane|k3d-kind-${cluster_name}-server-0)$"
 }
 
 # Check prerequisites
@@ -167,6 +183,10 @@ check_prerequisites() {
 
     if ! command -v terraform &> /dev/null; then
         missing_tools+=("terraform")
+    fi
+
+    if [ "$CLUSTER_PROVIDER" = "k3d" ] && ! command -v k3d &> /dev/null; then
+        missing_tools+=("k3d")
     fi
 
     if [ ${#missing_tools[@]} -gt 0 ]; then
@@ -440,9 +460,12 @@ print_summary() {
 # Main deployment workflow
 main() {
     parse_args "$@"
+    # Picked up by every environment's cluster_provider variable
+    export TF_VAR_cluster_provider="$CLUSTER_PROVIDER"
 
     print_header "Cluster Deployment Tool"
     print_msg "$CYAN" "Mode: $DEPLOYMENT_MODE"
+    print_msg "$CYAN" "Provider: $CLUSTER_PROVIDER"
     print_msg "$CYAN" "Clusters: ${CLUSTERS_TO_DEPLOY[*]}"
     print_msg "$CYAN" "Skip Apps: $SKIP_APPS"
     echo ""

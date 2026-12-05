@@ -41,3 +41,26 @@ variable "wait_for_ready" {
   type        = bool
   default     = true
 }
+
+variable "cluster_provider" {
+  description = "How to run the cluster: kind (kubeadm) or k3d (k3s)"
+  type        = string
+  default     = "k3d"
+
+  validation {
+    condition     = contains(["kind", "k3d"], var.cluster_provider)
+    error_message = "cluster_provider must be \"kind\" or \"k3d\"."
+  }
+}
+
+variable "k3s_image" {
+  description = "k3s image for k3d clusters. Keep the minor version in step with kubernetes_version (k3s tags trail kindest/node tags differently)."
+  type        = string
+  default     = "rancher/k3s:v1.37.3-k3s1"
+}
+
+variable "docker_network" {
+  description = "Docker network shared by all k3d clusters, so the mgmt cluster can reach the others by container name (Kind always uses the \"kind\" network)"
+  type        = string
+  default     = "cuddly-lab"
+}

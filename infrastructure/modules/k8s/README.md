@@ -1,6 +1,17 @@
-# Kubernetes (Kind) Cluster Module
+# Kubernetes Cluster Module (k3d or Kind)
 
-This Terraform module creates a local Kubernetes cluster using [Kind (Kubernetes in Docker)](https://kind.sigs.k8s.io/).
+This Terraform module creates a local Kubernetes cluster using either
+[k3d](https://k3d.io/) (k3s in Docker, the default) or
+[Kind](https://kind.sigs.k8s.io/), selected with `cluster_provider`.
+Both expose the same outputs, so the ArgoCD/Istio modules work unchanged.
+
+| | k3d (default) | Kind |
+|---|---|---|
+| Image | `k3s_image` (`rancher/k3s:v1.37.3-k3s1`) | `kindest/node:${kubernetes_version}` |
+| Control plane | k3s single process, SQLite (kine) | kubeadm: etcd + separate components |
+| Requires | `k3d` CLI | nothing extra (Terraform provider bundles kind) |
+| Docker network | `docker_network` (`cuddly-lab`) | `kind` |
+| API endpoint for other clusters | `https://k3d-<name>-server-0:6443` | `https://<name>-control-plane:6443` |
 
 ## Features
 

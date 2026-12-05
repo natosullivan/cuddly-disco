@@ -2,6 +2,7 @@ module "k8s" {
   source = "../modules/k8s"
 
   cluster_name       = var.cluster_name
+  cluster_provider   = var.cluster_provider
   kubernetes_version = var.kubernetes_version
   num_worker_nodes   = var.num_worker_nodes
 

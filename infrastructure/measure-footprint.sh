@@ -37,8 +37,10 @@ done
 
 # Discover clusters by the labels Kind and k3d put on node containers.
 # Each line: <cluster>\t<provider>\t<container>
-docker ps --format '{{.Names}}\t{{.Label "io.x-k8s.kind.cluster"}}\t{{.Label "k3d.cluster"}}\t{{.Label "k3d.role"}}' |
-while IFS=$'\t' read -r name kind_cluster k3d_cluster k3d_role; do
+# '|' separator: read collapses runs of whitespace IFS (tabs), which would
+# shift fields when a label is empty
+docker ps --format '{{.Names}}|{{.Label "io.x-k8s.kind.cluster"}}|{{.Label "k3d.cluster"}}|{{.Label "k3d.role"}}' |
+while IFS='|' read -r name kind_cluster k3d_cluster k3d_role; do
     if [ -n "$kind_cluster" ]; then
         printf '%s\tkind\t%s\n' "$kind_cluster" "$name"
     elif [ -n "$k3d_cluster" ] && [[ "$k3d_role" == "server" || "$k3d_role" == "agent" ]]; then

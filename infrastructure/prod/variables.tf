@@ -36,3 +36,9 @@ variable "extra_port_mappings" {
     }
   ]
 }
+
+variable "cluster_provider" {
+  description = "Cluster provider: kind or k3d (set TF_VAR_cluster_provider or use deploy-clusters.sh --provider)"
+  type        = string
+  default     = "k3d"
+}

@@ -49,13 +49,17 @@ if [[ ! $REPLY =~ ^[Yy][Ee][Ss]$ ]]; then
     exit 0
 fi
 
-print_header "Deleting Kind Clusters"
+print_header "Deleting Clusters (Kind or k3d)"
 
-# Delete Kind clusters
+# Delete clusters (whichever provider created them)
 for cluster in "${CLUSTERS[@]}"; do
-    if kind get clusters 2>/dev/null | grep -q "^kind-$cluster$"; then
-        print_msg "$CYAN" "→ Deleting cluster: kind-$cluster"
+    if command -v kind &>/dev/null && kind get clusters 2>/dev/null | grep -q "^kind-$cluster$"; then
+        print_msg "$CYAN" "→ Deleting Kind cluster: kind-$cluster"
         kind delete cluster --name "kind-$cluster"
+        print_msg "$GREEN" "✓ Cluster kind-$cluster deleted"
+    elif command -v k3d &>/dev/null && k3d cluster get "kind-$cluster" &>/dev/null; then
+        print_msg "$CYAN" "→ Deleting k3d cluster: kind-$cluster"
+        k3d cluster delete "kind-$cluster"
         print_msg "$GREEN" "✓ Cluster kind-$cluster deleted"
     else
         print_msg "$YELLOW" "⊘ Cluster kind-$cluster does not exist"
