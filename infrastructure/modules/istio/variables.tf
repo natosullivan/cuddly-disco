@@ -29,17 +29,17 @@ variable "gateway_name" {
 variable "istio_base_version" {
   description = "Istio base Helm chart version"
   type        = string
-  default     = "1.24.2"
+  default     = "1.32.1"
 }
 
 variable "istiod_version" {
   description = "Istio istiod Helm chart version"
   type        = string
-  default     = "1.24.2"
+  default     = "1.32.1"
 }
 
 variable "gateway_api_version" {
   description = "Gateway API CRD version"
   type        = string
-  default     = "v1.2.1"
+  default     = "v1.6.1"
 }

@@ -5,7 +5,7 @@ This directory contains the Terraform configuration for the management Kind clus
 ## Configuration
 
 - **Cluster Name:** `kind-mgmt`
-- **Kubernetes Version:** v1.27.0
+- **Kubernetes Version:** v1.37.0
 - **Worker Nodes:** 0 (control-plane only)
 - **ArgoCD UI Port:** 30082 (mapped from NodePort 30080)
 

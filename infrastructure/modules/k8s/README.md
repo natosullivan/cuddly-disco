@@ -35,7 +35,7 @@ module "k8s" {
   source = "../modules/k8s"
 
   cluster_name       = "my-cluster"
-  kubernetes_version = "v1.27.0"
+  kubernetes_version = "v1.37.0"
   num_worker_nodes   = 2
 }
 ```
@@ -68,7 +68,7 @@ module "k8s" {
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|----------|
 | cluster_name | Name of the Kind cluster | `string` | n/a | yes |
-| kubernetes_version | Kubernetes version for the cluster nodes | `string` | `"v1.27.0"` | no |
+| kubernetes_version | Kubernetes version for the cluster nodes | `string` | `"v1.37.0"` | no |
 | num_worker_nodes | Number of worker nodes (0 = control-plane only) | `number` | `0` | no |
 | extra_port_mappings | Port mappings to expose services to host | `list(object)` | `[]` | no |
 | wait_for_ready | Wait for cluster to be ready before completing | `bool` | `true` | no |

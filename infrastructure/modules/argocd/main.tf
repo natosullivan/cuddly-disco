@@ -27,12 +27,12 @@ resource "helm_release" "argocd" {
     value = var.server_nodeport
   }
 
-  # Disable TLS for local development
+  # Disable TLS for local development (argocd-cmd-params-cm: server.insecure)
   dynamic "set" {
     for_each = var.enable_insecure ? [1] : []
     content {
-      name  = "server.extraArgs[0]"
-      value = "--insecure"
+      name  = "configs.params.server\\.insecure"
+      value = "true"
     }
   }
 
@@ -48,11 +48,7 @@ resource "helm_release" "argocd" {
     value = "false"
   }
 
-  # Enable ApplicationSet controller
-  set {
-    name  = "applicationSet.enabled"
-    value = "true"
-  }
+  # ApplicationSet controller is always installed by chart >= 6.x (no toggle)
 
   # Additional values override
   values = var.values_override != "" ? [var.values_override] : []

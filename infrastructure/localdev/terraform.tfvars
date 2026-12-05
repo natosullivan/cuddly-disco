@@ -1,7 +1,7 @@
 # Local development environment configuration for Kind cluster
 # This cluster is for direct deployment without ArgoCD
 cluster_name       = "kind-localdev"
-kubernetes_version = "v1.27.0"
+kubernetes_version = "v1.37.0"
 num_worker_nodes   = 0
 
 # Gateway hostname for Istio routing

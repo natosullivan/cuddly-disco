@@ -23,7 +23,7 @@ resource "null_resource" "gateway_api_crds" {
 # Install Istio Base (CRDs and cluster-wide resources)
 resource "helm_release" "istio_base" {
   name       = "istio-base"
-  repository = "https://istio-release.storage.googleapis.com/charts"
+  repository = "https://blob.istio.io/istio-release/charts"
   chart      = "base"
   version    = var.istio_base_version
   namespace  = var.namespace
@@ -41,7 +41,7 @@ resource "helm_release" "istio_base" {
 # Install Istiod (control plane)
 resource "helm_release" "istiod" {
   name       = "istiod"
-  repository = "https://istio-release.storage.googleapis.com/charts"
+  repository = "https://blob.istio.io/istio-release/charts"
   chart      = "istiod"
   version    = var.istiod_version
   namespace  = var.namespace

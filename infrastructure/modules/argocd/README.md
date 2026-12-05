@@ -59,7 +59,7 @@ module "argocd" {
 |------|-------------|------|---------|----------|
 | namespace | Namespace to install ArgoCD | `string` | `"argocd"` | no |
 | create_namespace | Create namespace if it doesn't exist | `bool` | `true` | no |
-| chart_version | ArgoCD Helm chart version | `string` | `"5.51.6"` | no |
+| chart_version | ArgoCD Helm chart version | `string` | `"10.20.4"` | no |
 | server_service_type | Service type for ArgoCD server | `string` | `"NodePort"` | no |
 | server_nodeport | NodePort for ArgoCD UI access | `number` | `30080` | no |
 | enable_insecure | Run server without TLS | `bool` | `true` | no |

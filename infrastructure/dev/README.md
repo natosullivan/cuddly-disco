@@ -5,7 +5,7 @@ This directory contains Terraform configuration for creating a local Kind cluste
 ## Configuration
 
 - **Cluster Name:** `kind-dev`
-- **Kubernetes Version:** v1.27.0
+- **Kubernetes Version:** v1.37.0
 - **Worker Nodes:** 0 (control-plane only)
 - **Exposed Ports:** 3000 (frontend)
 

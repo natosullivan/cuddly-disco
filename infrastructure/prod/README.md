@@ -18,7 +18,7 @@ The production environment creates:
 | Cluster Name | `kind-dev` | `kind-prod` |
 | Worker Nodes | 0 (control-plane only) | 2 workers |
 | ArgoCD TLS | Disabled (insecure) | Enabled |
-| Kubernetes Version | v1.27.0 | v1.27.0 |
+| Kubernetes Version | v1.37.0 | v1.37.0 |
 
 ## Prerequisites
 
@@ -62,9 +62,9 @@ kubectl get nodes
 Expected output:
 ```
 NAME                      STATUS   ROLES           AGE   VERSION
-kind-prod-control-plane   Ready    control-plane   1m    v1.27.0
-kind-prod-worker          Ready    <none>          1m    v1.27.0
-kind-prod-worker2         Ready    <none>          1m    v1.27.0
+kind-prod-control-plane   Ready    control-plane   1m    v1.37.0
+kind-prod-worker          Ready    <none>          1m    v1.37.0
+kind-prod-worker2         Ready    <none>          1m    v1.37.0
 ```
 
 ### 5. Access ArgoCD

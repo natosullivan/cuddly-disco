@@ -7,7 +7,7 @@ variable "cluster_name" {
 variable "kubernetes_version" {
   description = "Kubernetes version for the cluster nodes"
   type        = string
-  default     = "v1.27.0"
+  default     = "v1.37.0"
 }
 
 variable "num_worker_nodes" {
