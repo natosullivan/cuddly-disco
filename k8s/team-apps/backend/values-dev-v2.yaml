@@ -12,6 +12,11 @@ image:
 namespace:
   create: false
 
+# Own Service so v1 and v2 don't both render backend-service (ArgoCD would
+# flip ownership between the two Applications on every selfHeal)
+service:
+  name: backend-service-v2
+
 # Fewer replicas for dev
 replicaCount: 1
 

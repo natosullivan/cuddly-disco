@@ -29,7 +29,8 @@ echo ""
 if [ "$CLUSTER_NAME" = "kind-mgmt" ]; then
     if [ "$DEPLOYMENT_MODE" = "multi" ]; then
         # Multi-cluster mode: check ApplicationSet and generated apps
-        APPS_TO_CHECK=("backend-dev" "backend-prod" "frontend-dev" "frontend-prod")
+        # Names follow the team-apps template: <team>-<environment>-<version>
+        APPS_TO_CHECK=("backend-dev-v1" "backend-dev-v2" "backend-prod-v1" "frontend-dev-v1" "frontend-dev-v2" "frontend-prod-v1")
         CHECK_APPLICATIONSET=true
         CHECK_LOCAL_APPS=false
     else
@@ -63,7 +64,7 @@ if [ "$CHECK_APPLICATIONSET" = true ]; then
         # Show generated applications
         echo ""
         echo "Generated applications:"
-        kubectl get applications -n argocd -l app.kubernetes.io/instance=team-apps --no-headers 2>/dev/null | awk '{print "  - " $1 " (sync: " $2 ", health: " $3 ")"}'
+        kubectl get applications -n argocd --no-headers 2>/dev/null | awk '{print "  - " $1 " (sync: " $2 ", health: " $3 ")"}'
     else
         print_test_result "FAIL" "ApplicationSet 'team-apps' not found"
     fi

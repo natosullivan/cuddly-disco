@@ -23,6 +23,8 @@ gateway:
 # Dev-specific configuration
 config:
   location: "Development V2"
+  # v2 frontend talks to the v2 backend
+  backendUrl: "http://backend-service-v2.backend.svc.cluster.local:5000"
 
 # Lower resource limits for dev
 resources:
