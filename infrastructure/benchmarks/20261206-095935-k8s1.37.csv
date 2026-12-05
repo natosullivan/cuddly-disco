@@ -1,0 +1,19 @@
+label,cluster,provider,namespace,pods,mem_mib,cpu_m,req_cpu_m,req_mem_mib
+k8s1.37,kind-dev,kind,kube-system,8,1119.5,235.1,950.0,290.0
+k8s1.37,kind-dev,kind,istio-system,2,126.9,6.8,600.0,2176.0
+k8s1.37,kind-dev,kind,argocd,5,113.8,6.7,0.0,0.0
+k8s1.37,kind-dev,kind,backend,2,90.4,4.7,100.0,128.0
+k8s1.37,kind-dev,kind,frontend,2,49.7,6.1,100.0,128.0
+k8s1.37,kind-dev,kind,local-path-storage,1,27.6,0.2,0.0,0.0
+k8s1.37,kind-dev,kind,(node overhead),0,815.0,,,
+k8s1.37,kind-mgmt,kind,kube-system,8,796.6,152.1,950.0,290.0
+k8s1.37,kind-mgmt,kind,argocd,5,291.0,76.8,0.0,0.0
+k8s1.37,kind-mgmt,kind,local-path-storage,1,18.3,0.3,0.0,0.0
+k8s1.37,kind-mgmt,kind,(node overhead),0,638.0,,,
+k8s1.37,kind-prod,kind,kube-system,8,1115.2,226.3,950.0,290.0
+k8s1.37,kind-prod,kind,istio-system,2,128.8,7.8,600.0,2176.0
+k8s1.37,kind-prod,kind,argocd,5,106.2,7.9,0.0,0.0
+k8s1.37,kind-prod,kind,backend,1,45.2,2.1,100.0,128.0
+k8s1.37,kind-prod,kind,local-path-storage,1,30.1,0.3,0.0,0.0
+k8s1.37,kind-prod,kind,frontend,1,28.1,2.9,100.0,128.0
+k8s1.37,kind-prod,kind,(node overhead),0,764.3,,,
