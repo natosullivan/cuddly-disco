@@ -11,6 +11,7 @@
 #   ./deploy-clusters.sh --provider kind          # Use Kind instead of k3d (default)
 #   ./deploy-clusters.sh --skip-apps              # Only deploy infrastructure, skip apps
 #   ./deploy-clusters.sh --infra-only             # Same as --skip-apps
+#   ./deploy-clusters.sh --git-revision my-branch # Track a branch instead of HEAD (testing)
 #   ./deploy-clusters.sh --help                   # Show help
 
 set -e
@@ -32,6 +33,7 @@ EXCLUDED_CLUSTERS=()
 DEPLOYMENT_MODE="multi"  # "multi" or "single"
 SKIP_APPS=false
 CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-k3d}"  # "k3d" (default) or "kind"
+GIT_REVISION="${GIT_REVISION:-HEAD}"  # Git revision the ArgoCD config tracks
 START_TIME=$(date +%s)
 
 # Print colored message
@@ -66,8 +68,13 @@ Options:
                         Example: --exclude mgmt
 
   --mode <mode>         ArgoCD deployment mode: "multi" (default) or "single"
-                        multi  = ApplicationSet deployed to mgmt cluster
-                        single = Applications deployed directly to each cluster
+                        multi  = mgmt's "app-config" ApplicationSet puts each app's
+                                 ArgoCD config onto dev/prod; their ArgoCD deploys it
+                        single = the same config is rendered locally and applied
+                                 straight to each cluster's ArgoCD (no mgmt needed)
+
+  --git-revision <rev>  Git branch/tag/SHA the ArgoCD config tracks (default: HEAD).
+                        Use to test changes on a pushed branch before merging.
 
   --provider <name>     Cluster provider: "k3d" (default) or "kind"
                         k3d runs k3s (single-process control plane, ~22% less memory);
@@ -101,6 +108,7 @@ Examples:
 Environment Variables:
   DEPLOYMENT_MODE       Override deployment mode (multi or single)
   CLUSTER_PROVIDER      Override cluster provider (kind or k3d)
+  GIT_REVISION          Same as --git-revision
 
 EOF
 }
@@ -131,6 +139,10 @@ parse_args() {
                     print_msg "$RED" "ERROR: Invalid provider '$CLUSTER_PROVIDER'. Must be 'kind' or 'k3d'"
                     exit 1
                 fi
+                shift 2
+                ;;
+            --git-revision)
+                GIT_REVISION="$2"
                 shift 2
                 ;;
             --skip-apps|--infra-only)
@@ -313,7 +325,53 @@ wait_for_argocd_sync() {
     return 1
 }
 
-# Deploy ArgoCD applications in single-cluster mode
+# Render k8s/platform/app-config for every registered app and environment.
+# Output is the ArgoCD config (Applications/ApplicationSets) for that cluster.
+# Usage: render_app_config <environment>
+render_app_config() {
+    local environment=$1
+    local config
+    for config in "$SCRIPT_DIR"/../k8s/team-apps/*/config.yaml; do
+        local app
+        app=$(basename "$(dirname "$config")")
+        echo "---"
+        helm template "${app}-${environment}" "$SCRIPT_DIR/../k8s/platform/app-config" \
+            -f "$config" \
+            --set environment="$environment" \
+            --set gitRevision="$GIT_REVISION"
+    done
+}
+
+# Wait for the main instance of every app on a cluster to sync
+# Usage: wait_for_cluster_apps <cluster> <timeout-seconds>
+wait_for_cluster_apps() {
+    local cluster_name=$1
+    local timeout=${2:-300}
+
+    export KUBECONFIG="$HOME/.kube/kind-kind-${cluster_name}"
+
+    local apps=""
+    local waited=0
+    # Applications appear once ArgoCD has synced the config onto the cluster
+    while [ -z "$apps" ] && [ $waited -lt 120 ]; do
+        apps=$(kubectl get applications -n argocd -l cuddly-disco.ai/instance=main \
+            -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+        [ -z "$apps" ] && { sleep 5; waited=$((waited + 5)); }
+    done
+
+    if [ -z "$apps" ]; then
+        print_msg "$YELLOW" "  ⚠ No app Applications found on kind-${cluster_name}"
+        return 1
+    fi
+
+    for app in $apps; do
+        print_msg "$CYAN" "  [kind-${cluster_name}] Waiting for $app to sync..."
+        wait_for_argocd_sync "$app" "argocd" "$timeout" || true
+    done
+}
+
+# Single-cluster mode: apply the app config straight to the cluster's ArgoCD.
+# This is also the fallback if mgmt is unavailable.
 deploy_apps_single_mode() {
     local cluster_name=$1
 
@@ -321,60 +379,51 @@ deploy_apps_single_mode() {
 
     export KUBECONFIG="$HOME/.kube/kind-kind-${cluster_name}"
 
-    print_msg "$CYAN" "→ Deploying backend application..."
-    kubectl apply -f "$SCRIPT_DIR/../k8s/argocd-apps/backend-app.yaml"
+    print_msg "$CYAN" "→ Applying app config to kind-${cluster_name} ArgoCD (revision: $GIT_REVISION)..."
+    render_app_config "$cluster_name" | kubectl apply -f -
 
-    print_msg "$CYAN" "→ Waiting for backend to sync..."
-    wait_for_argocd_sync "backend" "argocd" 300 || true
-
-    print_msg "$CYAN" "→ Deploying frontend application..."
-    if [ "$cluster_name" = "dev" ]; then
-        kubectl apply -f "$SCRIPT_DIR/../k8s/argocd-apps/frontend-app-dev.yaml"
-    else
-        kubectl apply -f "$SCRIPT_DIR/../k8s/argocd-apps/frontend-app.yaml"
-    fi
-
-    print_msg "$CYAN" "→ Waiting for frontend to sync..."
-    wait_for_argocd_sync "frontend" "argocd" 300 || true
+    wait_for_cluster_apps "$cluster_name" 300
 
     print_msg "$GREEN" "✓ Applications deployed to kind-$cluster_name"
     echo ""
 }
 
-# Deploy ArgoCD ApplicationSet in multi-cluster mode
+# Multi-cluster mode: mgmt puts each app's ArgoCD config onto dev/prod,
+# then dev/prod's own ArgoCD deploys the apps.
+# Usage: deploy_apps_multi_mode <deploy_dev> <deploy_prod>
 deploy_apps_multi_mode() {
+    local deploy_dev=${1:-true}
+    local deploy_prod=${2:-true}
+
     print_header "Deploying Applications: kind-mgmt (Multi-Cluster Mode)"
 
     export KUBECONFIG="$HOME/.kube/kind-kind-mgmt"
 
-    print_msg "$CYAN" "→ Deploying team-apps ApplicationSet..."
-    kubectl apply -f "$SCRIPT_DIR/../k8s/argocd-appsets/team-apps.yaml"
+    print_msg "$CYAN" "→ Deploying app-config ApplicationSet (revision: $GIT_REVISION)..."
+    sed "s#revision: HEAD#revision: ${GIT_REVISION}#; s#targetRevision: HEAD#targetRevision: ${GIT_REVISION}#; s#value: HEAD#value: ${GIT_REVISION}#" \
+        "$SCRIPT_DIR/../k8s/argocd-appsets/app-config.yaml" | kubectl apply -f -
 
     print_msg "$CYAN" "→ Waiting for ApplicationSet to generate applications..."
     sleep 10
 
-    print_msg "$CYAN" "→ Checking generated applications..."
-    local app_count=$(kubectl get applications -n argocd --no-headers 2>/dev/null | wc -l)
-    print_msg "$CYAN" "  Found $app_count applications"
-    kubectl get applications -n argocd
-
-    print_msg "$CYAN" "→ Waiting for applications to sync..."
-    # Get all generated application names dynamically
-    local apps=$(kubectl get applications -n argocd -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+    local apps
+    apps=$(kubectl get applications -n argocd -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+    print_msg "$CYAN" "  Found $(echo "$apps" | wc -w) app-config applications on mgmt"
 
     if [ -n "$apps" ]; then
-        local total_apps=$(echo "$apps" | wc -w)
-        local current=1
         for app in $apps; do
-            print_msg "$CYAN" "  [$current/$total_apps] Waiting for $app to sync..."
+            print_msg "$CYAN" "  [kind-mgmt] Waiting for $app to sync..."
             wait_for_argocd_sync "$app" "argocd" 180 || true
-            ((current++))
         done
     else
         print_msg "$YELLOW" "  ⚠ No applications found to wait for"
     fi
 
-    print_msg "$GREEN" "✓ ApplicationSet deployed and applications synced"
+    print_msg "$CYAN" "→ Waiting for dev/prod ArgoCD to deploy the apps..."
+    [ "$deploy_dev" = true ] && { wait_for_cluster_apps "dev" 300 || true; }
+    [ "$deploy_prod" = true ] && { wait_for_cluster_apps "prod" 300 || true; }
+
+    print_msg "$GREEN" "✓ App config deployed via mgmt and applications synced"
     echo ""
 }
 
@@ -570,7 +619,7 @@ main() {
             # Multi-cluster mode: deploy ApplicationSet to mgmt
             if [ "$deploy_mgmt" = true ]; then
                 print_msg "$CYAN" "→ Deploying ApplicationSet to mgmt cluster..."
-                deploy_apps_multi_mode
+                deploy_apps_multi_mode "$deploy_dev" "$deploy_prod"
                 print_msg "$GREEN" "✓ ApplicationSet deployment complete"
             else
                 print_msg "$YELLOW" "⚠ Skipping multi-cluster app deployment (mgmt cluster not deployed)"

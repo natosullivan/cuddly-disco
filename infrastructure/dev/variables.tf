@@ -37,3 +37,15 @@ variable "cluster_provider" {
   type        = string
   default     = "k3d"
 }
+
+variable "github_token" {
+  description = <<-EOT
+    GitHub token used by dev's ArgoCD to poll for PRs labelled for branch
+    deployments (read-only access to the repo's pull requests is enough).
+    Set with TF_VAR_github_token. If empty, the secret isn't created: the main
+    apps still deploy, but branch deployments won't be generated.
+  EOT
+  type        = string
+  default     = ""
+  sensitive   = true
+}

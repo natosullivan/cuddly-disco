@@ -1,0 +1,73 @@
+{{- /*
+Branch deployments (dev only). Rendered only into dev, and only if the app opts
+in with branchDeployments.enabled. The target cluster's ArgoCD polls GitHub for
+open PRs labelled "branch-<app>" and creates one Application per PR named
+"<app>-<branch>". Nothing is committed to git: when the PR is closed or merged
+the Application, and (via the finalizer) the deployment, are removed.
+*/ -}}
+{{- if and (eq .Values.environment "dev") .Values.branchDeployments.enabled (has "dev" .Values.environments) }}
+{{- $slug := include "app-config.branchSlug" . }}
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: {{ .Values.name }}-branches
+  namespace: argocd
+  labels:
+    {{- include "app-config.labels" . | nindent 4 }}
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+  - pullRequest:
+      github:
+        owner: {{ .Values.github.owner }}
+        repo: {{ .Values.github.repo }}
+        tokenRef:
+          secretName: {{ .Values.branchDeployments.githubTokenSecret }}
+          key: token
+        labels:
+        - branch-{{ .Values.name }}
+      requeueAfterSeconds: {{ .Values.branchDeployments.requeueAfterSeconds }}
+  template:
+    metadata:
+      name: '{{ .Values.name }}-{{ $slug }}'
+      labels:
+        {{- include "app-config.labels" . | nindent 8 }}
+        cuddly-disco.ai/instance: branch
+        cuddly-disco.ai/branch: '{{ $slug }}'
+      finalizers:
+      - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: default
+      source:
+        repoURL: {{ .Values.repoURL }}
+        # Use the chart from the PR itself, so chart changes can be tested too
+        targetRevision: '{{`{{ .head_sha }}`}}'
+        path: {{ include "app-config.chartPath" . }}
+        helm:
+          releaseName: '{{ .Values.name }}-{{ $slug }}'
+          valueFiles:
+          - values.yaml
+          - values-dev.yaml
+          parameters:
+          - name: version.name
+            value: '{{ $slug }}'
+            forceString: true
+          - name: version.isDefault
+            value: "false"
+          - name: namespace.create
+            value: "false"
+          - name: image.tag
+            # <branch>-<first 8 chars of the commit SHA>, built by CI
+            value: '{{ $slug }}-{{`{{ .head_short_sha }}`}}'
+            forceString: true
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: {{ .Values.namespace }}
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+        - CreateNamespace=true
+{{- end }}

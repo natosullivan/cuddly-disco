@@ -21,7 +21,7 @@ module "argocd" {
   server_nodeport     = 30080
   enable_insecure     = true # For local management without TLS
 
-  # Lab sizing for the hub ArgoCD (6 apps across 2 clusters). Requests are
+  # Lab sizing for the hub ArgoCD (one app-config app per app per cluster). Requests are
   # ~measured idle usage; limits leave headroom for sync/render spikes.
   # Chart defaults (no requests, 20/10 processors, 120s reconcile) are
   # sized for hundreds of apps.

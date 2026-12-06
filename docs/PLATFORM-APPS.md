@@ -1,0 +1,177 @@
+# Platform: App Deployment and Branch Deployments
+
+How apps get onto the dev and prod clusters, and how branch deployments work in dev.
+
+## Overview
+
+Two layers of ArgoCD, each with one job:
+
+- **mgmt ArgoCD decides what runs where.** It deploys ArgoCD config (Applications and
+  ApplicationSets) into the `argocd` namespace of dev and prod. It never deploys an app itself.
+- **Each cluster's ArgoCD deploys the apps.** It turns that config into the app's
+  Deployment, Service and HTTPRoute, syncing from git.
+
+```
+mgmt ArgoCD
+  └─ ApplicationSet "app-config"       (k8s/argocd-appsets/app-config.yaml)
+       reads k8s/team-apps/*/config.yaml × [dev, prod]
+       ├─ frontend-dev   → kind-dev  ns argocd ─┐
+       ├─ frontend-prod  → kind-prod ns argocd  │ each renders the shared chart
+       ├─ backend-dev    → kind-dev  ns argocd  │ k8s/platform/app-config
+       └─ backend-prod   → kind-prod ns argocd ─┘
+                    │
+   dev ArgoCD                                  prod ArgoCD
+   ├─ Application frontend    (main)           ├─ Application frontend
+   ├─ Application backend     (main)           └─ Application backend
+   ├─ ApplicationSet frontend-branches
+   │    └─ frontend-<branch>  (one per labelled PR)
+   └─ ApplicationSet backend-branches
+        └─ backend-<branch>
+```
+
+**Why:** mgmt gives one place to see and change which apps run on which cluster, but
+it isn't a single point of failure. The config lives on each cluster, so if mgmt is
+down the cluster's ArgoCD keeps syncing from git: new versions still roll out to dev
+and fixes still reach prod. Deleting the mgmt cluster doesn't touch dev or prod.
+
+## Registering an App
+
+An app needs two things in `k8s/team-apps/<app>/`:
+
+1. A Helm chart (`Chart.yaml`, `templates/`, `values.yaml`, `values-<env>.yaml`)
+2. `config.yaml`, the app's registration:
+
+```yaml
+name: frontend                 # also the main instance name in every cluster
+namespace: frontend
+environments: [dev, prod]      # clusters the app runs on
+
+branchDeployments:             # dev only
+  enabled: true
+  paths:                       # PRs touching these get the branch-frontend label
+  - apps/frontend/**
+  - k8s/team-apps/frontend/**
+  buildContext: apps/frontend  # docker build context for branch images
+```
+
+Push it and mgmt picks it up. No ArgoCD resources to write.
+
+The app's chart must:
+- name resources after the Helm release (`nameOverride: <app>` with the standard
+  `fullname` helper does this)
+- support `version.name`, `version.isDefault`, `image.tag` and `namespace.create`
+  (branch deployments set these)
+- if it has an HTTPRoute, add an `X-Version: <version.name>` header match when
+  `version.isDefault` is false
+
+## Naming
+
+| Thing | Name | Example |
+|---|---|---|
+| mgmt Application | `<app>-<env>` | `frontend-dev` |
+| Main instance (Application, release, Deployment, Service) | `<app>` | `frontend` |
+| Branch instance | `<app>-<branch>` | `frontend-add-user-auth` |
+| Header for a branch instance | `X-Version: <branch>` | `X-Version: add-user-auth` |
+| Branch image tag | `<branch>-<first 8 of SHA>` | `add-user-auth-3f9c2a1b` |
+| PR label | `branch-<app>` | `branch-frontend` |
+| dev ApplicationSet | `<app>-branches` | `frontend-branches` |
+
+`<branch>` is the git branch name: lowercased, one type prefix (`feature/`, `fix/`,
+`bugfix/`, `hotfix/`, `release/`, `feat/`, `chore/`, `docs/`, `test/`, `refactor/`)
+stripped, runs of other characters replaced with `-`, trimmed, max 40 characters.
+`feature/Add_User-Auth` → `add-user-auth`.
+
+It's computed in two places that must agree:
+- CI: `infrastructure/sanitize-branch-name.sh`
+- ArgoCD: `app-config.branchSlug` in `k8s/platform/app-config/templates/_helpers.tpl`
+
+`infrastructure/test-sanitize-branch-name.sh` checks they give the same result.
+
+## Branch Deployments (dev only)
+
+Nothing is committed to git for a branch deployment.
+
+1. Open a PR against `main`.
+2. `.github/workflows/branch-deployments.yml` works out which apps the PR changes
+   (from each `config.yaml`'s `paths`), builds `ghcr.io/<repo>/<app>:<branch>-<sha8>`
+   for each, then adds the `branch-<app>` label. Labelling happens after the push, so
+   ArgoCD never deploys a tag that doesn't exist yet.
+3. dev's `<app>-branches` ApplicationSet (ArgoCD PR generator) polls GitHub every
+   3 minutes for open PRs with that label and creates `<app>-<branch>` from the PR's
+   head commit, so chart changes in the PR are tested too.
+4. Each push updates the SHA, so the new image rolls out automatically.
+5. Closing or merging the PR removes the Application and, via its finalizer, the deployment.
+
+You can also add or remove a `branch-<app>` label by hand (the image must exist).
+
+Access:
+
+```bash
+# Main version
+curl http://dev.cuddly-disco.ai.localhost:3000/
+# Branch version
+curl -H "X-Version: add-user-auth" http://dev.cuddly-disco.ai.localhost:3000/
+```
+
+The backend has no HTTPRoute: a branch backend gets its own Service, `backend-<branch>`.
+All frontends talk to the main `backend` by default (`config.backendUrl`).
+
+Branch deployments can only exist in dev: the `app-config` chart renders the
+`<app>-branches` ApplicationSet only when the environment is `dev`.
+
+**Requirement:** a GitHub token in dev's `argocd` namespace (secret `github-token`, key
+`token`). Terraform creates it when `TF_VAR_github_token` is set for `infrastructure/dev`.
+Without it the main apps still deploy, but the branch ApplicationSets report an error.
+
+## Deletes Don't Cascade Down From mgmt
+
+If Applications at both levels had ArgoCD's resource finalizer, one delete in mgmt
+(including an ApplicationSet dropping an entry because of a typo in `config.yaml`)
+would delete the Application on the cluster, which would delete the app. To stop that:
+
+- the `app-config` ApplicationSet uses `preserveResourcesOnDeletion: true`
+- mgmt Applications have no finalizer and sync with `prune: false`
+
+Main Applications on dev/prod do have the finalizer, so deleting one *on that cluster* removes the app.
+
+**Removing an app from a cluster is two deliberate steps:**
+1. Remove the environment from the app's `config.yaml` (mgmt stops managing it).
+2. Delete the Application on the cluster: `kubectl delete application <app> -n argocd`.
+
+Similarly, setting `branchDeployments.enabled: false` doesn't remove an existing
+`<app>-branches` ApplicationSet: delete it on dev.
+
+## Resource Tracking
+
+All ArgoCD instances use annotation tracking (`application.resourceTrackingMethod:
+annotation`, set in `infrastructure/modules/argocd`). With label tracking, mgmt and the
+cluster ArgoCD (and Helm charts, which set `app.kubernetes.io/instance` themselves) can
+think they own each other's resources.
+
+## Deploying and Testing
+
+```bash
+# Everything, multi-cluster mode (mgmt deploys config, clusters deploy apps)
+./infrastructure/deploy-clusters.sh --exclude localdev
+
+# Test the config on a pushed branch before merging (default: HEAD)
+./infrastructure/deploy-clusters.sh --git-revision feature/layered-argocd
+
+# Without mgmt: render the same config locally and apply it to each cluster's ArgoCD.
+# This is also the fallback if mgmt is unavailable.
+./infrastructure/deploy-clusters.sh --mode single --clusters dev,prod
+```
+
+Preview what a cluster gets for an app:
+
+```bash
+helm template frontend-dev k8s/platform/app-config \
+  -f k8s/team-apps/frontend/config.yaml --set environment=dev
+```
+
+Check:
+
+```bash
+KUBECONFIG=~/.kube/kind-kind-mgmt kubectl get applications -n argocd      # <app>-<env>
+KUBECONFIG=~/.kube/kind-kind-dev  kubectl get applications,applicationsets -n argocd
+```

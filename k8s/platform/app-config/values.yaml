@@ -1,0 +1,23 @@
+# Values for this chart come from two places:
+#   1. The app's own k8s/team-apps/<app>/config.yaml (passed as a values file by mgmt)
+#   2. Parameters set by the mgmt "app-config" ApplicationSet (environment, gitRevision)
+
+# --- Set by the mgmt ApplicationSet ---
+environment: ""          # Target environment for this render: dev | prod
+gitRevision: HEAD        # Git revision the generated Applications track
+repoURL: https://github.com/natosullivan/cuddly-disco.git
+github:                  # Repo the PR generator watches for branch deployments
+  owner: natosullivan
+  repo: cuddly-disco
+
+# --- From the app's config.yaml ---
+name: ""                 # App name; also the main instance name in every cluster
+namespace: ""            # Namespace the app is deployed to
+environments: []         # Environments the app should run in, e.g. [dev, prod]
+
+branchDeployments:
+  enabled: false         # Dev only: deploy a version per labelled PR
+  paths: []              # Used by CI to decide which apps a PR changes
+  buildContext: ""       # Used by CI: docker build context for the app image
+  requeueAfterSeconds: 180
+  githubTokenSecret: github-token   # Secret in the argocd namespace with key "token"

@@ -6,6 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - **[CI/CD Pipeline](./docs/CI-CD.md)** - GitHub Actions workflow, semantic release, container publishing
 - **[Kubernetes Deployment](./docs/KUBERNETES-DEPLOYMENT.md)** - Infrastructure setup, single/multi-cluster deployment, troubleshooting
+- **[Platform Apps](./docs/PLATFORM-APPS.md)** - Layered ArgoCD (mgmt deploys config, clusters deploy apps), app registration via `config.yaml`, branch deployments (`X-Version` header, dev only), naming rules
 
 ## Project Overview
 
@@ -104,7 +105,7 @@ The frontend uses server-side environment variables read at runtime:
   - Set via Docker `-e` flag or Kubernetes ConfigMap
 - `BACKEND_URL` - Backend API URL for server-side API calls
   - Default: `http://localhost:5000` (local development)
-  - Kubernetes: `http://backend-service.cuddly-disco-backend.svc.cluster.local:5000`
+  - Kubernetes: `http://backend.backend.svc.cluster.local:5000`
   - Accessed in Server Component via `process.env.BACKEND_URL`
   - Server-to-server communication (not exposed to browser)
 
@@ -127,8 +128,8 @@ Environment variables are injected via ConfigMap at container startup:
 **Implementation:**
 - `app/page.tsx` - Reads `process.env.LOCATION` and `process.env.BACKEND_URL`
 - `next.config.mjs` - Configures Next.js environment variable handling
-- `k8s/frontend/templates/configmap.yaml` - Kubernetes ConfigMap with env vars
-- `k8s/frontend/templates/deployment.yaml` - Injects ConfigMap into pod environment
+- `k8s/team-apps/frontend/templates/configmap.yaml` - Kubernetes ConfigMap with env vars
+- `k8s/team-apps/frontend/templates/deployment.yaml` - Injects ConfigMap into pod environment
 
 ### Key Design Patterns
 - **Frontend Resilience:**

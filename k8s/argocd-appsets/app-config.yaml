@@ -1,0 +1,64 @@
+# Runs on the mgmt cluster. For every app registered in k8s/team-apps/*/config.yaml
+# and every environment, it creates an Application on mgmt named <app>-<env>.
+# That Application doesn't deploy the app: it renders k8s/platform/app-config into
+# the target cluster's argocd namespace, and that cluster's own ArgoCD deploys it.
+#
+# Deletes never cascade down from mgmt:
+#   - preserveResourcesOnDeletion: removing an Application here leaves the
+#     cluster's ArgoCD config (and the app) in place
+#   - prune: false: config that disappears from a render (e.g. an env removed
+#     from config.yaml, or a typo) is not deleted on the cluster
+# Removing an app from a cluster is a deliberate second step on that cluster.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: app-config
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  generators:
+  - matrix:
+      generators:
+      - git:
+          repoURL: https://github.com/natosullivan/cuddly-disco.git
+          revision: HEAD
+          files:
+          - path: k8s/team-apps/*/config.yaml
+      - list:
+          elements:
+          - environment: dev
+            cluster: kind-dev
+          - environment: prod
+            cluster: kind-prod
+  template:
+    metadata:
+      name: '{{ .name }}-{{ .environment }}'
+      labels:
+        cuddly-disco.ai/app: '{{ .name }}'
+        cuddly-disco.ai/environment: '{{ .environment }}'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/natosullivan/cuddly-disco.git
+        targetRevision: HEAD
+        path: k8s/platform/app-config
+        helm:
+          releaseName: '{{ .name }}-{{ .environment }}'
+          valueFiles:
+          # The app's registration file is the values file for the platform chart
+          - '../../team-apps/{{ .path.basename }}/config.yaml'
+          parameters:
+          - name: environment
+            value: '{{ .environment }}'
+          - name: gitRevision
+            value: HEAD
+      destination:
+        name: '{{ .cluster }}'
+        namespace: argocd
+      syncPolicy:
+        automated:
+          prune: false
+          selfHeal: true

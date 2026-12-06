@@ -1,9 +1,15 @@
-team:
-  name: frontend
-  namespace: frontend
-  routePath: /
-  owner: "platform-team@example.com"
-  slackChannel: "#frontend-alerts"
-  version:
-    dev: main      # Dev uses latest from main branch
-    prod: v1.1.1   # Prod uses specific Git tag
+# App registration. This is the only file the platform needs from an app team
+# (alongside the Helm chart in this folder). The mgmt cluster reads it and puts
+# the right ArgoCD config onto each cluster listed in "environments".
+name: frontend
+namespace: frontend
+environments: [dev, prod]
+
+# Dev only: deploy a version of the app for each PR that changes it.
+# Access a branch deployment with the header "X-Version: <branch>".
+branchDeployments:
+  enabled: true
+  paths:                 # A PR touching any of these gets the "branch-frontend" label
+  - apps/frontend/**
+  - k8s/team-apps/frontend/**
+  buildContext: apps/frontend
