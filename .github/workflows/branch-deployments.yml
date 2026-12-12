@@ -45,7 +45,7 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          BRANCH=$(infrastructure/sanitize-branch-name.sh "$HEAD_REF")
+          BRANCH=$(bash infrastructure/sanitize-branch-name.sh "$HEAD_REF")
           echo "branch=$BRANCH" >> "$GITHUB_OUTPUT"
           echo "sha=${HEAD_SHA::8}" >> "$GITHUB_OUTPUT"
           echo "Branch identifier: $BRANCH (image tag $BRANCH-${HEAD_SHA::8})"
