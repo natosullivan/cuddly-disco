@@ -28,8 +28,8 @@ This document describes how to deploy cuddly-disco to Kubernetes using ArgoCD fo
     (see `infrastructure/benchmarks/`)
   - Kind: `kindest/node:v1.37.0`, kubeadm control plane (closest to upstream/managed clusters)
   - k3d clusters share the `cuddly-lab` Docker network so the mgmt ArgoCD reaches dev/prod by container name
-- Host access is identical for both providers (same host ports, hostnames and kubeconfig paths);
-  only the kubeconfig context name differs (`k3d-kind-dev` vs `kind-kind-dev`)
+- Host access is identical for both providers (same host ports, hostnames, kubeconfig paths
+  and context names: `dev`, `prod`, `mgmt`, `localdev`)
 - Configurable node count, Kubernetes version, port mappings
 - Auto-generates kubeconfig at `~/.kube/kind-{cluster-name}`
 - Default port mappings: 30080 (ArgoCD UI), 30001 (Gateway API → host 3000)

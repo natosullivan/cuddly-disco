@@ -539,6 +539,17 @@ main() {
 
     local dev_pid=""
     local prod_pid=""
+    local phase1_failed=false
+
+    # k3d clusters share one Docker network so mgmt can reach them by name.
+    # Create it up front: if dev and prod both try to create it in parallel,
+    # one of them fails with "network already exists".
+    if [ "$CLUSTER_PROVIDER" = "k3d" ] && { [ "$deploy_dev" = true ] || [ "$deploy_prod" = true ]; }; then
+        if ! docker network inspect cuddly-lab >/dev/null 2>&1; then
+            print_msg "$CYAN" "→ Creating shared Docker network cuddly-lab..."
+            docker network create cuddly-lab >/dev/null
+        fi
+    fi
 
     if [ "$deploy_dev" = true ]; then
         print_msg "$CYAN" "→ Starting dev cluster deployment in background..."
@@ -555,12 +566,19 @@ main() {
     # Wait for both to complete
     if [ -n "$dev_pid" ]; then
         print_msg "$CYAN" "→ Waiting for dev cluster..."
-        wait $dev_pid || print_msg "$RED" "⚠ Dev cluster deployment had errors"
+        wait $dev_pid || { print_msg "$RED" "✗ Dev cluster deployment failed"; phase1_failed=true; }
     fi
 
     if [ -n "$prod_pid" ]; then
         print_msg "$CYAN" "→ Waiting for prod cluster..."
-        wait $prod_pid || print_msg "$RED" "⚠ Prod cluster deployment had errors"
+        wait $prod_pid || { print_msg "$RED" "✗ Prod cluster deployment failed"; phase1_failed=true; }
+    fi
+
+    # Stop here: mgmt would register only the clusters that exist, and the
+    # rest of the run would look like it worked
+    if [ "$phase1_failed" = true ]; then
+        print_msg "$RED" "ERROR: Phase 1 failed, see the errors above. Fix them and re-run."
+        exit 1
     fi
 
     if [ "$deploy_dev" = true ] || [ "$deploy_prod" = true ]; then

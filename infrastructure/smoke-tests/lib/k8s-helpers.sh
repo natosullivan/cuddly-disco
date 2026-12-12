@@ -173,8 +173,13 @@ check_gateway_ready() {
 get_cluster_context() {
     local cluster_name=$1
 
-    # For kind clusters, context is usually kind-<cluster-name>
-    if kubectl config get-contexts -o name | grep -q "kind-${cluster_name}"; then
+    # Short context name ("dev" for cluster "kind-dev"), set by the k8s module
+    local short_name="${cluster_name#kind-}"
+    if kubectl config get-contexts -o name | grep -qx "$short_name"; then
+        echo "$short_name"
+        return 0
+    # Provider default names: kind-<cluster-name> / k3d-<cluster-name>
+    elif kubectl config get-contexts -o name | grep -q "kind-${cluster_name}"; then
         echo "kind-${cluster_name}"
         return 0
     elif kubectl config get-contexts -o name | grep -q "$cluster_name"; then
