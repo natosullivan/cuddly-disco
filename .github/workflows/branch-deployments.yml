@@ -94,6 +94,9 @@ jobs:
         with:
           context: ${{ matrix.app.context }}
           push: true
+          # One manifest per image (no attestation manifests), so the cleanup
+          # workflow deletes the whole image and leaves no untagged versions
+          provenance: false
           tags: ghcr.io/${{ github.repository }}/${{ matrix.app.name }}:${{ needs.detect.outputs.branch }}-${{ needs.detect.outputs.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

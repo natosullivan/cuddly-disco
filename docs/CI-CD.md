@@ -154,3 +154,31 @@ This architecture ensures:
 dev's ArgoCD picks up labelled PRs and deploys `<app>-<branch>` (reach it with
 `X-Version: <branch>`). Nothing is committed back to the repo, and no release is
 created. See [PLATFORM-APPS.md](./PLATFORM-APPS.md).
+
+## Cleanup Branch Images Workflow
+
+`.github/workflows/cleanup-branch-images.yml` deletes branch deployment images from GHCR
+(`.github/scripts/cleanup-branch-images.sh`):
+
+- **PR closed or merged:** deletes every `<app>:<branch>-<sha8>` image for that PR's branch.
+  It shares the branch deployments concurrency group, so closing a PR also cancels a
+  build still running for it.
+- **Weekly (Sundays 03:00 UTC):** deletes branch images not updated for 14 days, except
+  those of open PRs. Catches PRs closed before this workflow existed or whose cleanup failed.
+- **Manual run:** choose the age, with a dry run on by default.
+
+A version is deleted only if every tag on it matches `<branch>-<sha8>`, so release images
+(`v1.2.3`, `latest`) and untagged versions are never touched. Branch images are built with
+`provenance: false` so each is a single manifest with nothing left behind.
+
+The workflow's `GITHUB_TOKEN` can delete only from packages this repo's workflows can
+manage (package settings → Manage Actions access → this repo with Admin). Packages first
+pushed by this repo's workflows get that access automatically.
+
+Test the selection logic locally against sample data:
+
+```bash
+mkdir /tmp/v && echo '[{"id":1,"updated_at":"2026-01-01T00:00:00Z","metadata":{"container":{"tags":["my-branch-1234abcd"]}}}]' > /tmp/v/frontend.json
+GITHUB_REPOSITORY=natosullivan/cuddly-disco VERSIONS_DIR=/tmp/v bash .github/scripts/cleanup-branch-images.sh branch my-branch
+```
+

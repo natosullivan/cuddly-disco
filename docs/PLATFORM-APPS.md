@@ -101,6 +101,9 @@ Nothing is committed to git for a branch deployment.
    head commit, so chart changes in the PR are tested too.
 4. Each push updates the SHA, so the new image rolls out automatically.
 5. Closing or merging the PR removes the Application and, via its finalizer, the deployment.
+6. `.github/workflows/cleanup-branch-images.yml` then deletes that branch's images from GHCR.
+   A weekly run also deletes branch images not updated for 14 days whose PR isn't open.
+   Only versions whose tags are all `<branch>-<sha8>` are deleted, never release images.
 
 You can also add or remove a `branch-<app>` label by hand (the image must exist).
 
