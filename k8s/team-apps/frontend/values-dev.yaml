@@ -13,7 +13,7 @@ gateway:
 
 # Dev-specific configuration
 config:
-  location: "Development (mgmt is down)"
+  location: "Development"
 
 # Lower resource limits for dev
 resources:
