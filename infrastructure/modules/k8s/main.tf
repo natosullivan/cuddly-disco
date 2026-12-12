@@ -2,6 +2,9 @@ locals {
   is_kind         = var.cluster_provider == "kind"
   is_k3d          = var.cluster_provider == "k3d"
   kubeconfig_path = pathexpand("~/.kube/kind-${var.cluster_name}")
+  # Short kubeconfig context name: "dev", "prod", "mgmt" (cluster "kind-dev"
+  # etc.), instead of the provider defaults "kind-kind-dev" / "k3d-kind-dev"
+  context_name = trimprefix(var.cluster_name, "kind-")
 }
 
 # -----------------------------------------------------------------------------
@@ -45,11 +48,18 @@ resource "kind_cluster" "this" {
   }
 }
 
-# Write kubeconfig to file for easy kubectl access
+# Write kubeconfig to file for easy kubectl access, with the short context name
+locals {
+  kind_kc = local.is_kind ? yamldecode(kind_cluster.this[0].kubeconfig) : null
+}
+
 resource "local_file" "kubeconfig" {
   count = local.is_kind ? 1 : 0
 
-  content         = kind_cluster.this[0].kubeconfig
+  content = yamlencode(merge(local.kind_kc, {
+    contexts          = [for c in local.kind_kc.contexts : merge(c, { name = local.context_name })]
+    "current-context" = local.context_name
+  }))
   filename        = local.kubeconfig_path
   file_permission = "0600"
 }
@@ -102,6 +112,7 @@ resource "null_resource" "k3d_cluster" {
       mkdir -p "$(dirname ${self.triggers.kubeconfig})"
       k3d kubeconfig get ${self.triggers.name} | sed 's#https://0.0.0.0:#https://127.0.0.1:#' > ${self.triggers.kubeconfig}
       chmod 600 ${self.triggers.kubeconfig}
+      kubectl --kubeconfig ${self.triggers.kubeconfig} config rename-context k3d-${self.triggers.name} ${local.context_name}
     EOT
   }
 

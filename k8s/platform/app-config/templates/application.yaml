@@ -1,0 +1,48 @@
+{{- include "app-config.validate" . -}}
+{{- /*
+Main instance of the app. Rendered only if this environment is listed in the
+app's config.yaml. Named the same in every cluster (e.g. "frontend").
+
+The finalizer means deleting this Application on the cluster also deletes the
+app. mgmt never deletes it (prune is off in mgmt), so removing an app from a
+cluster is a deliberate two-step job: remove it from config.yaml, then delete
+the Application on the cluster.
+*/ -}}
+{{- if has .Values.environment .Values.environments }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ .Values.name }}
+  namespace: argocd
+  labels:
+    {{- include "app-config.labels" . | nindent 4 }}
+    cuddly-disco.ai/instance: main
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.gitRevision }}
+    path: {{ include "app-config.chartPath" . }}
+    helm:
+      releaseName: {{ .Values.name }}
+      valueFiles:
+      - values.yaml
+      - values-{{ .Values.environment }}.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ .Values.namespace }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 5s
+        factor: 2
+        maxDuration: 3m
+{{- end }}

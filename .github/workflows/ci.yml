@@ -22,9 +22,37 @@ permissions:
   contents: read
 
 jobs:
+  # Works out which areas a pull request touches, so only the relevant checks run.
+  # Pushes to main and manual runs set every area to true: the release pipeline
+  # below needs all of the app jobs to have run.
+  changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.filter.outputs.frontend }}
+      backend: ${{ steps.filter.outputs.backend }}
+      apps: ${{ steps.filter.outputs.apps }}
+      terraform: ${{ steps.filter.outputs.terraform }}
+      helm: ${{ steps.filter.outputs.helm }}
+      branch_naming: ${{ steps.filter.outputs.branch_naming }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2  # a PR checkout is the merge commit; HEAD^1 is main
+
+      - name: Detect changed areas
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash .github/scripts/detect-changes.sh "$EVENT_NAME" >> "$GITHUB_OUTPUT"
+
   frontend-tests:
     name: Frontend Tests
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
 
     steps:
       - name: Checkout code
@@ -48,6 +76,8 @@ jobs:
   backend-tests:
     name: Backend Tests
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
 
     steps:
       - name: Checkout code
@@ -71,6 +101,8 @@ jobs:
   build-containers:
     name: Build Docker Images
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.apps == 'true'
 
     steps:
       - name: Checkout code
@@ -107,7 +139,14 @@ jobs:
   container-tests:
     name: Container Integration Tests
     runs-on: ubuntu-latest
-    needs: [frontend-tests, backend-tests, build-containers]
+    needs: [changes, frontend-tests, backend-tests, build-containers]
+    # A PR that changes only one app skips the other app's unit tests; still run
+    # the integration tests, as long as nothing that did run failed.
+    if: >-
+      !cancelled() &&
+      needs.changes.outputs.apps == 'true' &&
+      needs.build-containers.result == 'success' &&
+      !contains(needs.*.result, 'failure')
 
     steps:
       - name: Checkout code
@@ -187,6 +226,102 @@ jobs:
         run: |
           docker stop backend frontend || true
           docker rm backend frontend || true
+
+  terraform-checks:
+    name: Infrastructure Checks
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
+    env:
+      TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform-plugin-cache
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+
+      - name: Check formatting
+        working-directory: infrastructure
+        run: terraform fmt -check -recursive -diff
+
+      - name: Check shell script syntax
+        run: |
+          find infrastructure -name '*.sh' -print0 | while IFS= read -r -d '' f; do
+            bash -n "$f" || exit 1
+          done
+
+      - name: Validate each environment
+        working-directory: infrastructure
+        run: |
+          mkdir -p "$TF_PLUGIN_CACHE_DIR"
+          for env in dev prod mgmt localdev; do
+            echo "::group::$env"
+            terraform -chdir="$env" init -backend=false -input=false
+            terraform -chdir="$env" validate
+            echo "::endgroup::"
+          done
+
+  helm-checks:
+    name: Kubernetes Config Checks
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.helm == 'true'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+
+      - name: Check mgmt ApplicationSets parse
+        run: |
+          for f in k8s/argocd-appsets/*.yaml; do
+            yq e '.' "$f" > /dev/null || { echo "Invalid YAML: $f"; exit 1; }
+          done
+
+      - name: Lint app charts with each environment's values
+        run: |
+          for chart in k8s/team-apps/*/; do
+            [ -f "$chart/Chart.yaml" ] || continue
+            for env in dev prod; do
+              echo "::group::$chart ($env)"
+              helm lint "$chart" -f "$chart/values.yaml" -f "$chart/values-$env.yaml"
+              echo "::endgroup::"
+            done
+          done
+
+      - name: Lint and render app-config for every registered app
+        run: |
+          helm lint k8s/platform/app-config
+          for config in k8s/team-apps/*/config.yaml; do
+            for env in dev prod; do
+              echo "::group::$config ($env)"
+              helm template k8s/platform/app-config -f "$config" --set environment="$env" > /dev/null
+              echo "::endgroup::"
+            done
+          done
+
+  branch-naming-test:
+    name: Branch Naming Test
+    runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.branch_naming == 'true'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+
+      # Checks the CI branch name script and the ArgoCD expression give the same name
+      - name: Run branch name parity test
+        run: bash infrastructure/test-sanitize-branch-name.sh
 
   semantic-release:
     name: Semantic Release

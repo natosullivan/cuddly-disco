@@ -3,14 +3,21 @@
 # Team identification
 teamName: backend
 
-# Version configuration (for multi-version deployments)
+# Resource names follow the instance (Helm release) name: "backend" for the main
+# instance, "backend-<branch>" for branch deployments
+nameOverride: backend
+
+# Version configuration (set by the platform for branch deployments)
 version:
-  name: ""  # Version identifier (e.g., "v1", "v2")
+  name: ""         # Branch identifier for branch deployments, empty for the main instance
+  isDefault: true  # true for the main instance, false for branch deployments
 
 # Namespace configuration
 namespace:
   name: backend
-  create: true
+  # The namespace is created by ArgoCD (CreateNamespace=true), not the chart,
+  # so several instances of the app can share it
+  create: false
 
 # Container image
 image:
@@ -23,8 +30,8 @@ replicaCount: 1
 
 # Service configuration
 service:
-  # Service name (defaults to "backend-service" if not specified)
-  # Can be overridden per instance to create unique service names
+  # Service name. Defaults to the release name ("backend" for the main
+  # instance, "backend-<branch>" for branch deployments).
   name: ""
   type: ClusterIP
   port: 5000

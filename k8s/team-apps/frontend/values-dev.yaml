@@ -1,15 +1,6 @@
-# Dev environment overrides for frontend v1 (default version)
+# Dev environment overrides for frontend
 
-# Version configuration
-version:
-  name: "v1"
-  isDefault: true  # Default version, no header required
-
-# Namespace configuration (v1 creates the namespace)
-namespace:
-  create: true
-
-# Image tag for dev v1
+# Image tag for dev (updated by CI on each release)
 image:
   tag: "v1.3.0"
 

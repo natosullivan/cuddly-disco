@@ -1,14 +1,6 @@
-# Dev environment overrides for backend v1
+# Dev environment overrides for backend
 
-# Version configuration
-version:
-  name: "v1"
-
-# Namespace configuration (v1 creates the namespace)
-namespace:
-  create: true
-
-# Image tag for dev v1
+# Image tag for dev (updated by CI on each release)
 image:
   tag: "v1.3.0"
 

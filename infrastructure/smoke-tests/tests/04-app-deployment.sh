@@ -25,49 +25,65 @@ echo "Hostname: $HOSTNAME"
 echo "=========================================="
 echo ""
 
-# Determine which applications to check based on cluster and mode
+# Determine what to check based on cluster and mode.
+# In both modes each app's main Application (named after the app) lives in the
+# cluster's own ArgoCD. In multi mode mgmt's "app-config" ApplicationSet puts it
+# there; in single mode it's applied directly.
+CHECK_APPLICATIONSET=false
+CHECK_LOCAL_APPS=false
+CHECK_DEPLOYED_RESOURCES=false
 if [ "$CLUSTER_NAME" = "kind-mgmt" ]; then
     if [ "$DEPLOYMENT_MODE" = "multi" ]; then
-        # Multi-cluster mode: check ApplicationSet and generated apps
-        # Names follow the team-apps template: <team>-<environment>-<version>
-        APPS_TO_CHECK=("backend-dev-v1" "backend-dev-v2" "backend-prod-v1" "frontend-dev-v1" "frontend-dev-v2" "frontend-prod-v1")
+        # mgmt holds one app-config Application per app per environment
+        APPS_TO_CHECK=("backend-dev" "backend-prod" "frontend-dev" "frontend-prod")
         CHECK_APPLICATIONSET=true
-        CHECK_LOCAL_APPS=false
     else
-        # Mgmt cluster in single mode - no apps deployed here
         echo "SKIP: No applications deployed to mgmt cluster in single-cluster mode"
         exit 0
     fi
 else
-    # Dev or prod cluster
-    if [ "$DEPLOYMENT_MODE" = "multi" ]; then
-        # Multi-cluster mode: apps deployed by mgmt cluster to target clusters
-        # We don't check ArgoCD apps here, just the actual deployed resources
-        CHECK_APPLICATIONSET=false
-        CHECK_LOCAL_APPS=false
-        CHECK_DEPLOYED_RESOURCES=true
-    else
-        # Single-cluster mode: apps deployed directly to this cluster
-        APPS_TO_CHECK=("backend" "frontend")
-        CHECK_APPLICATIONSET=false
-        CHECK_LOCAL_APPS=true
-        CHECK_DEPLOYED_RESOURCES=true
-    fi
+    APPS_TO_CHECK=("backend" "frontend")
+    CHECK_LOCAL_APPS=true
+    CHECK_DEPLOYED_RESOURCES=true
 fi
 
-# Test 1: Check for ApplicationSet (mgmt cluster, multi mode)
+# Test 1: Check for the app-config ApplicationSet (mgmt cluster, multi mode)
 if [ "$CHECK_APPLICATIONSET" = true ]; then
     echo "Checking ApplicationSet..."
-    if kubectl get applicationset team-apps -n argocd &>/dev/null; then
-        print_test_result "PASS" "ApplicationSet 'team-apps' exists"
-
-        # Show generated applications
+    if kubectl get applicationset app-config -n argocd &>/dev/null; then
+        print_test_result "PASS" "ApplicationSet 'app-config' exists"
         echo ""
         echo "Generated applications:"
         kubectl get applications -n argocd --no-headers 2>/dev/null | awk '{print "  - " $1 " (sync: " $2 ", health: " $3 ")"}'
     else
-        print_test_result "FAIL" "ApplicationSet 'team-apps' not found"
+        print_test_result "FAIL" "ApplicationSet 'app-config' not found"
     fi
+    echo ""
+fi
+
+# Test 1b: Branch deployment ApplicationSets must exist in dev and never in prod
+if [ "$CHECK_LOCAL_APPS" = true ]; then
+    echo "Checking branch deployment ApplicationSets..."
+    for app in "${APPS_TO_CHECK[@]}"; do
+        if kubectl get applicationset "${app}-branches" -n argocd &>/dev/null; then
+            exists=true
+        else
+            exists=false
+        fi
+        if [ "$CLUSTER_NAME" = "kind-dev" ]; then
+            if [ "$exists" = true ]; then
+                print_test_result "PASS" "ApplicationSet '${app}-branches' exists in dev"
+            else
+                print_test_result "FAIL" "ApplicationSet '${app}-branches' missing in dev"
+            fi
+        else
+            if [ "$exists" = false ]; then
+                print_test_result "PASS" "No '${app}-branches' ApplicationSet outside dev"
+            else
+                print_test_result "FAIL" "ApplicationSet '${app}-branches' found outside dev"
+            fi
+        fi
+    done
     echo ""
 fi
 
@@ -122,10 +138,9 @@ if [ "$CHECK_DEPLOYED_RESOURCES" = true ]; then
             print_test_result "FAIL" "Backend pods failed to become ready"
         fi
 
-        # Check backend service (any service in the namespace)
-        if kubectl get svc -n backend --no-headers 2>/dev/null | grep -q .; then
-            BACKEND_SVC=$(kubectl get svc -n backend --no-headers 2>/dev/null | head -1 | awk '{print $1}')
-            print_test_result "PASS" "Backend service exists ($BACKEND_SVC)"
+        # Check the main instance's service (named after the app)
+        if check_resource_exists "service" "backend" "backend"; then
+            print_test_result "PASS" "Backend service 'backend' exists"
         else
             print_test_result "FAIL" "Backend service not found"
         fi
@@ -146,10 +161,9 @@ if [ "$CHECK_DEPLOYED_RESOURCES" = true ]; then
             print_test_result "FAIL" "Frontend pods failed to become ready"
         fi
 
-        # Check frontend service (any service in the namespace)
-        if kubectl get svc -n frontend --no-headers 2>/dev/null | grep -q .; then
-            FRONTEND_SVC=$(kubectl get svc -n frontend --no-headers 2>/dev/null | head -1 | awk '{print $1}')
-            print_test_result "PASS" "Frontend service exists ($FRONTEND_SVC)"
+        # Check the main instance's service (named after the app)
+        if check_resource_exists "service" "frontend" "frontend"; then
+            print_test_result "PASS" "Frontend service 'frontend' exists"
         else
             print_test_result "FAIL" "Frontend service not found"
         fi
@@ -173,8 +187,8 @@ if [ "$CHECK_DEPLOYED_RESOURCES" = true ]; then
 
     # Start port-forward in background
     echo "Starting port-forward to backend service..."
-    # Get the first backend service
-    BACKEND_SVC=$(kubectl get svc -n backend --no-headers 2>/dev/null | head -1 | awk '{print $1}')
+    # Main backend instance's service
+    BACKEND_SVC=$(kubectl get svc backend -n backend -o jsonpath='{.metadata.name}' 2>/dev/null || echo "")
     if [ -z "$BACKEND_SVC" ]; then
         print_test_result "FAIL" "No backend service found for port-forward"
         echo ""

@@ -15,6 +15,24 @@ The project uses GitHub Actions for continuous integration and deployment:
   5. `semantic-release`: Creates version tags and releases (main branch only, depends on all tests)
   6. `publish-images`: Publishes to GitHub Container Registry (depends on semantic-release)
   7. `update-helm-charts`: Updates Helm chart versions in Git (depends on semantic-release + publish-images)
+  - Also on PRs, only when their area changed: `terraform-checks`, `helm-checks`, `branch-naming-test` (see below)
+
+## Only Running What Changed
+
+On pull requests, the `changes` job (`.github/scripts/detect-changes.sh`) compares the PR with `main` and turns each check on only if its area changed. Skipped jobs show as "skipped", not failed.
+
+| Area changed | Jobs that run |
+|---|---|
+| `apps/frontend/**` | `frontend-tests`, `build-containers`, `container-tests` |
+| `apps/backend/**` | `backend-tests`, `build-containers`, `container-tests` |
+| `infrastructure/**` | `terraform-checks`: `terraform fmt -check`, `terraform validate` for dev/prod/mgmt/localdev, `bash -n` on scripts |
+| `k8s/**` | `helm-checks`: ApplicationSet YAML parse, `helm lint` of each app chart with dev and prod values, `helm lint` + render of `app-config` for every `config.yaml` |
+| `sanitize-branch-name.sh`, its test, or `app-config/templates/_helpers.tpl` | `branch-naming-test`: the CI script and the ArgoCD expression must give the same branch name |
+| `.github/workflows/ci.yml` | everything |
+
+Pushes to `main` and manual runs (prod promotion) run every job, because the release jobs need the app jobs to have run. Changes to docs alone run nothing.
+
+To test the detection locally, pass a file of paths: `bash .github/scripts/detect-changes.sh pull_request changed.txt`.
 
 ## Job Dependencies
 
@@ -122,3 +140,45 @@ This architecture ensures:
 
 - [Development Guide](../CLAUDE.md) - Local development and testing
 - [Kubernetes Deployment](./KUBERNETES-DEPLOYMENT.md) - How deployed containers run in K8s
+
+## Branch Deployments Workflow
+
+`.github/workflows/branch-deployments.yml` runs on PRs against `main` (not forks):
+
+1. **Detect:** works out the branch identifier (`infrastructure/sanitize-branch-name.sh`)
+   and which apps the PR changes, using `branchDeployments.paths` in each
+   `k8s/team-apps/*/config.yaml` (`.github/scripts/detect-branch-apps.py`).
+2. **Build:** builds and pushes `ghcr.io/<repo>/<app>:<branch>-<first 8 of SHA>` for each changed app.
+3. **Label:** adds `branch-<app>` to the PR, after the images exist.
+
+dev's ArgoCD picks up labelled PRs and deploys `<app>-<branch>` (reach it with
+`X-Version: <branch>`). Nothing is committed back to the repo, and no release is
+created. See [PLATFORM-APPS.md](./PLATFORM-APPS.md).
+
+## Cleanup Branch Images Workflow
+
+`.github/workflows/cleanup-branch-images.yml` deletes branch deployment images from GHCR
+(`.github/scripts/cleanup-branch-images.sh`):
+
+- **PR closed or merged:** deletes every `<app>:<branch>-<sha8>` image for that PR's branch.
+  It shares the branch deployments concurrency group, so closing a PR also cancels a
+  build still running for it.
+- **Weekly (Sundays 03:00 UTC):** deletes branch images not updated for 14 days, except
+  those of open PRs. Catches PRs closed before this workflow existed or whose cleanup failed.
+- **Manual run:** choose the age, with a dry run on by default.
+
+A version is deleted only if every tag on it matches `<branch>-<sha8>`, so release images
+(`v1.2.3`, `latest`) and untagged versions are never touched. Branch images are built with
+`provenance: false` so each is a single manifest with nothing left behind.
+
+The workflow's `GITHUB_TOKEN` can delete only from packages this repo's workflows can
+manage (package settings → Manage Actions access → this repo with Admin). Packages first
+pushed by this repo's workflows get that access automatically.
+
+Test the selection logic locally against sample data:
+
+```bash
+mkdir /tmp/v && echo '[{"id":1,"updated_at":"2026-01-01T00:00:00Z","metadata":{"container":{"tags":["my-branch-1234abcd"]}}}]' > /tmp/v/frontend.json
+GITHUB_REPOSITORY=natosullivan/cuddly-disco VERSIONS_DIR=/tmp/v bash .github/scripts/cleanup-branch-images.sh branch my-branch
+```
+

@@ -49,6 +49,14 @@ resource "helm_release" "argocd" {
   }
 
   # ApplicationSet controller is always installed by chart >= 6.x (no toggle)
+  # Track resources with an annotation instead of the app.kubernetes.io/instance
+  # label. mgmt's ArgoCD manages Application resources that dev/prod's ArgoCD
+  # also acts on, and Helm charts set that label themselves, so label tracking
+  # lets the instances think they own each other's resources.
+  set {
+    name  = "configs.cm.application\\.resourceTrackingMethod"
+    value = "annotation"
+  }
 
   # Additional values override
   values = var.values_override != "" ? [var.values_override] : []

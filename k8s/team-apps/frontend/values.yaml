@@ -2,17 +2,23 @@
 
 # Team identification
 teamName: frontend
+
+# Resource names follow the instance (Helm release) name: "frontend" for the main
+# instance, "frontend-<branch>" for branch deployments
+nameOverride: frontend
 routePath: /
 
-# Version configuration (for multi-version deployments)
+# Version configuration (set by the platform for branch deployments)
 version:
-  name: ""  # Version identifier (e.g., "v1", "v2")
-  isDefault: true  # Whether this version is the default (no header required)
+  name: ""         # Branch identifier; branch deployments match "X-Version: <name>"
+  isDefault: true  # true for the main instance (no header needed), false for branches
 
 # Namespace configuration
 namespace:
   name: frontend
-  create: true
+  # The namespace is created by ArgoCD (CreateNamespace=true), not the chart,
+  # so several instances of the app can share it
+  create: false
 
 # Container image
 image:
@@ -25,8 +31,8 @@ replicaCount: 1
 
 # Service configuration
 service:
-  # Service name (defaults to "frontend-service" if not specified)
-  # Can be overridden per instance to create unique service names
+  # Service name. Defaults to the release name ("frontend" for the main
+  # instance, "frontend-<branch>" for branch deployments).
   name: ""
   type: ClusterIP
   port: 3000
@@ -41,7 +47,7 @@ gateway:
 # Application configuration (environment variables)
 config:
   location: "Sydney"
-  backendUrl: "http://backend-service.backend.svc.cluster.local:5000"
+  backendUrl: "http://backend.backend.svc.cluster.local:5000"
 
 # Resource limits (overridden per environment)
 resources:

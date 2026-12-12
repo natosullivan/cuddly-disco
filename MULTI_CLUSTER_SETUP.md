@@ -85,50 +85,42 @@ kubectl exec -it -n argocd deployment/argocd-server -- argocd cluster list
 - Run `terraform apply` again in mgmt directory
 - Check logs: `kubectl logs -n argocd deployment/argocd-server`
 
-## Step 3: Deploy ApplicationSet
+## Step 3: Deploy the app-config ApplicationSet
+
+mgmt's ArgoCD doesn't deploy apps itself. It puts each app's ArgoCD config onto dev and
+prod, and their own ArgoCD deploys the app. See [docs/PLATFORM-APPS.md](docs/PLATFORM-APPS.md).
 
 ```bash
-# Still in management cluster context
 export KUBECONFIG=~/.kube/kind-kind-mgmt
-
-# Apply the team-apps ApplicationSet
-kubectl apply -f k8s/argocd-appsets/team-apps.yaml
-
-# Verify ApplicationSet was created
-kubectl get applicationset -n argocd
-
-# Check ApplicationSet status
-kubectl get applicationset team-apps -n argocd -o yaml
+kubectl apply -f k8s/argocd-appsets/app-config.yaml
+kubectl get applicationset app-config -n argocd
 ```
 
-## Step 4: Verify Application Generation
+To test config on a pushed branch before merging, use the deploy tool instead:
+`./infrastructure/deploy-clusters.sh --git-revision <branch>`.
 
-The ApplicationSet should automatically generate 4 Applications (2 apps × 2 environments):
+## Step 4: Verify Generated Config
 
 ```bash
-# List all generated Applications
+# mgmt: one app-config Application per app per environment
 kubectl get applications -n argocd
+# Expected: backend-dev, backend-prod, frontend-dev, frontend-prod
 
-# Expected Applications:
-# - frontend-dev
-# - frontend-prod
-# - backend-dev
-# - backend-prod
+# dev: the main apps plus the branch deployment ApplicationSets
+KUBECONFIG=~/.kube/kind-kind-dev kubectl get applications,applicationsets -n argocd
+# Expected: applications frontend, backend; applicationsets frontend-branches, backend-branches
 
-# Check sync status
-kubectl get applications -n argocd -o wide
-
-# View specific application
-kubectl get application frontend-dev -n argocd -o yaml
+# prod: the main apps only
+KUBECONFIG=~/.kube/kind-kind-prod kubectl get applications,applicationsets -n argocd
+# Expected: applications frontend, backend; no applicationsets
 ```
 
 **Troubleshooting:**
-- If Applications not created, check ApplicationSet controller logs:
+- If Applications aren't created on mgmt, check the ApplicationSet controller logs:
   ```bash
   kubectl logs -n argocd -l app.kubernetes.io/name=argocd-applicationset-controller
   ```
-- Verify Git directories exist: `ls k8s/team-apps/`
-- Check ApplicationSet generators match repo structure
+- Preview what a cluster should get: `helm template frontend-dev k8s/platform/app-config -f k8s/team-apps/frontend/config.yaml --set environment=dev`
 
 ## Step 5: Monitor Deployment Progress
 
@@ -139,10 +131,10 @@ kubectl get application frontend-dev -n argocd -o yaml
 watch kubectl get applications -n argocd
 
 # Check specific application health
-kubectl describe application team-a-dev -n argocd
+KUBECONFIG=~/.kube/kind-kind-dev kubectl describe application frontend -n argocd
 
 # View sync errors (if any)
-kubectl get application team-a-dev -n argocd -o jsonpath='{.status.conditions[*].message}'
+KUBECONFIG=~/.kube/kind-kind-dev kubectl get application frontend -n argocd -o jsonpath='{.status.conditions[*].message}'
 ```
 
 ### Via ArgoCD UI
@@ -159,7 +151,7 @@ open http://localhost:30082
 # Password: <from above command>
 
 # Navigate to Applications
-# You should see 4 applications in grid view
+# mgmt UI shows the 4 app-config applications; the dev (30080) and prod UIs show the apps
 # Click each to see deployment details
 ```
 
@@ -204,7 +196,7 @@ kubectl get namespaces | grep -E 'frontend|backend'
 kubectl get pods -n frontend
 kubectl get pods -n backend
 
-# Expected: 3 replicas frontend, 2 replicas backend (prod environment)
+# Expected: 1 replica each (see values-prod.yaml)
 
 # Check HTTPRoutes (frontend only - backend is internal)
 kubectl get httproute -n frontend
@@ -236,55 +228,23 @@ curl -v -H "Host: cuddly-disco.ai.localhost" http://localhost:3001/
 # Backend is internal only, test from within a cluster pod
 export KUBECONFIG=~/.kube/kind-kind-dev
 kubectl run -it --rm debug --image=curlimages/curl --restart=Never -- \
-  curl http://backend-service.backend.svc.cluster.local:5000/health
+  curl http://backend.backend.svc.cluster.local:5000/health
 
 # Expected: {"status": "healthy"}
 ```
 
 ## Step 8: Test Adding a New Team App
 
-The frontend and backend apps are now deployed. To test adding a new team application:
-
 ```bash
-# Copy frontend as template for a new team app
 cp -r k8s/team-apps/frontend k8s/team-apps/team-analytics
+# Edit k8s/team-apps/team-analytics/config.yaml: name, namespace, environments, branchDeployments
+# Edit Chart.yaml, values.yaml (teamName, nameOverride, namespace.name, routePath) and values-<env>.yaml
+git add k8s/team-apps/team-analytics && git commit -m "feat: Add team-analytics app" && git push
 
-# Update config.yaml
-sed -i 's/frontend/team-analytics/g' k8s/team-apps/team-analytics/config.yaml
-sed -i 's/platform-team@example.com/analytics-team@example.com/g' k8s/team-apps/team-analytics/config.yaml
-sed -i 's/#frontend-alerts/#analytics-alerts/g' k8s/team-apps/team-analytics/config.yaml
-sed -i 's|routePath: /|routePath: /analytics|g' k8s/team-apps/team-analytics/config.yaml
-
-# Update Chart.yaml
-sed -i 's/frontend-app/team-analytics-app/g' k8s/team-apps/team-analytics/Chart.yaml
-sed -i 's/Frontend/Team Analytics/g' k8s/team-apps/team-analytics/Chart.yaml
-
-# Update values files
-sed -i 's/teamName: frontend/teamName: team-analytics/g' k8s/team-apps/team-analytics/values.yaml
-sed -i 's|routePath: /|routePath: /analytics|g' k8s/team-apps/team-analytics/values.yaml
-sed -i 's/name: frontend/name: team-analytics/g' k8s/team-apps/team-analytics/values.yaml
-sed -i 's/name: frontend-service/name: team-analytics-service/g' k8s/team-apps/team-analytics/values.yaml
-
-# Update location values
-sed -i 's/location: "Development"/location: "Analytics Dev"/g' k8s/team-apps/team-analytics/values-dev.yaml
-sed -i 's/location: "Sydney"/location: "Analytics Team"/g' k8s/team-apps/team-analytics/values-prod.yaml
-
-# Commit and push
-git add k8s/team-apps/team-analytics
-git commit -m "feat: Add team-analytics application"
-git push
-
-# Wait ~1 minute for ApplicationSet to detect changes
-# Then check for new Applications
-export KUBECONFIG=~/.kube/kind-kind-mgmt
-kubectl get applications -n argocd -l team=team-analytics
-
-# Expected:
-# team-analytics-dev
-# team-analytics-prod
-
-# Test access
-curl -H "Host: dev.cuddly-disco.ai.localhost" http://localhost:3000/analytics
+# mgmt creates team-analytics-dev and team-analytics-prod within a few minutes
+KUBECONFIG=~/.kube/kind-kind-mgmt kubectl get applications -n argocd | grep team-analytics
+# dev/prod each get an Application named team-analytics
+KUBECONFIG=~/.kube/kind-kind-dev kubectl get application team-analytics -n argocd
 ```
 
 ## Verification Checklist
@@ -372,12 +332,13 @@ kubectl get applicationset team-apps -n argocd -o yaml
 
 To tear down the entire infrastructure:
 
-```bash
-# Delete ApplicationSet (cascades to Applications)
-export KUBECONFIG=~/.kube/kind-kind-mgmt
-kubectl delete applicationset team-apps -n argocd
+Deleting things in mgmt deliberately doesn't cascade to dev/prod (see
+[docs/PLATFORM-APPS.md](docs/PLATFORM-APPS.md)), so to remove everything destroy the clusters:
 
-# Destroy clusters
+```bash
+./infrastructure/cleanup-clusters.sh
+
+# Or manually
 cd infrastructure/mgmt && terraform destroy -auto-approve
 cd ../prod && terraform destroy -auto-approve
 cd ../dev && terraform destroy -auto-approve
@@ -399,4 +360,6 @@ Once the multi-cluster deployment is working:
 - **CLAUDE.md:** Complete documentation of multi-cluster patterns
 - **k8s/team-apps/README.md:** Team onboarding guide
 - **Terraform modules:** `infrastructure/modules/argocd-cluster-registration/`
-- **ApplicationSet:** `k8s/argocd-appsets/team-apps.yaml`
+- **ApplicationSet:** `k8s/argocd-appsets/app-config.yaml`
+- **Platform chart:** `k8s/platform/app-config`
+- **Design and branch deployments:** [docs/PLATFORM-APPS.md](docs/PLATFORM-APPS.md)

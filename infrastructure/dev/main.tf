@@ -33,3 +33,20 @@ module "istio" {
   gateway_hostname = "dev.cuddly-disco.ai.localhost"
   gateway_name     = "cuddly-disco-gateway"
 }
+
+# Token for the branch deployments ApplicationSets (PR generator) that mgmt
+# renders into this cluster's ArgoCD. Name/key match k8s/platform/app-config.
+resource "kubernetes_secret" "github_token" {
+  count = var.github_token != "" ? 1 : 0
+
+  metadata {
+    name      = "github-token"
+    namespace = "argocd"
+  }
+
+  data = {
+    token = var.github_token
+  }
+
+  depends_on = [module.argocd]
+}
