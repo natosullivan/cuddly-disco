@@ -165,6 +165,13 @@ think they own each other's resources.
 ./infrastructure/deploy-clusters.sh --mode single --clusters dev,prod
 ```
 
+Check dev and prod keep deploying (main apps and branch deployments) with mgmt down.
+It stops mgmt for a few minutes, then starts it again and checks nothing was recreated:
+
+```bash
+./infrastructure/smoke-tests/resilience/mgmt-down.sh
+```
+
 Preview what a cluster gets for an app:
 
 ```bash

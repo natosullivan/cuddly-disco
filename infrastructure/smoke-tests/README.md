@@ -71,6 +71,32 @@ cd ../..
 # 3. If tests pass, cluster is ready for use
 ```
 
+## Resilience Test: mgmt Down
+
+`resilience/mgmt-down.sh` checks the layered ArgoCD claim in
+[docs/PLATFORM-APPS.md](../../docs/PLATFORM-APPS.md): dev and prod keep deploying from
+git while the mgmt cluster is down. It stops mgmt, so it isn't part of
+`run-smoke-tests.sh`. Run it by hand against a full multi-cluster setup:
+
+```bash
+./infrastructure/smoke-tests/resilience/mgmt-down.sh                  # ~5 minutes
+./infrastructure/smoke-tests/resilience/mgmt-down.sh --wait-for-push  # also waits for you to push a change
+```
+
+With mgmt stopped it checks:
+- **Main apps (dev and prod):** a hard refresh lands on the latest commit of the tracked
+  git revision; on dev, ArgoCD self-heals a scaled-down frontend
+- **Branch deployments (dev):** the `<app>-branches` ApplicationSets are still there,
+  every open PR labelled `branch-<app>` has a Synced, Healthy branch Application at the
+  PR's head SHA, and a deleted branch Application is recreated by the PR generator
+  (skip with `--no-recreate`)
+
+Then it starts mgmt again and checks nothing on dev or prod was deleted or recreated.
+If the test exits early, it starts mgmt on the way out.
+
+The branch checks need at least one open PR with a `branch-<app>` label; without one
+they're skipped with a warning.
+
 ## Test Output
 
 Tests provide clear pass/fail indicators:
