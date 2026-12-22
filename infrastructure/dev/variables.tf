@@ -1,13 +1,7 @@
 variable "cluster_name" {
-  description = "Name of the Kind cluster"
+  description = "Cluster name (also its kubeconfig context and ArgoCD cluster name)"
   type        = string
-  default     = "kind-dev"
-}
-
-variable "kubernetes_version" {
-  description = "Kubernetes version for the cluster nodes"
-  type        = string
-  default     = "v1.37.0"
+  default     = "dev"
 }
 
 variable "num_worker_nodes" {
@@ -32,8 +26,14 @@ variable "extra_port_mappings" {
   ]
 }
 
-variable "cluster_provider" {
-  description = "Cluster provider: kind or k3d (set TF_VAR_cluster_provider or use deploy-clusters.sh --provider)"
+variable "github_token" {
+  description = <<-EOT
+    GitHub token used by dev's ArgoCD to poll for PRs labelled for branch
+    deployments (read-only access to the repo's pull requests is enough).
+    Set with TF_VAR_github_token. If empty, the secret isn't created: the main
+    apps still deploy, but branch deployments won't be generated.
+  EOT
   type        = string
-  default     = "k3d"
+  default     = ""
+  sensitive   = true
 }

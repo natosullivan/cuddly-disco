@@ -8,9 +8,9 @@
 #   ./deploy-clusters.sh --exclude mgmt           # Skip mgmt cluster
 #   ./deploy-clusters.sh --clusters dev           # Deploy only dev cluster
 #   ./deploy-clusters.sh --mode single            # Use single-cluster ArgoCD mode
-#   ./deploy-clusters.sh --provider kind          # Use Kind instead of k3d (default)
 #   ./deploy-clusters.sh --skip-apps              # Only deploy infrastructure, skip apps
 #   ./deploy-clusters.sh --infra-only             # Same as --skip-apps
+#   ./deploy-clusters.sh --git-revision my-branch # Track a branch instead of HEAD (testing)
 #   ./deploy-clusters.sh --help                   # Show help
 
 set -e
@@ -31,7 +31,7 @@ CLUSTERS_TO_DEPLOY=("dev" "prod" "mgmt")
 EXCLUDED_CLUSTERS=()
 DEPLOYMENT_MODE="multi"  # "multi" or "single"
 SKIP_APPS=false
-CLUSTER_PROVIDER="${CLUSTER_PROVIDER:-k3d}"  # "k3d" (default) or "kind"
+GIT_REVISION="${GIT_REVISION:-HEAD}"  # Git revision the ArgoCD config tracks
 START_TIME=$(date +%s)
 
 # Print colored message
@@ -66,12 +66,13 @@ Options:
                         Example: --exclude mgmt
 
   --mode <mode>         ArgoCD deployment mode: "multi" (default) or "single"
-                        multi  = ApplicationSet deployed to mgmt cluster
-                        single = Applications deployed directly to each cluster
+                        multi  = mgmt's "app-config" ApplicationSet puts each app's
+                                 ArgoCD config onto dev/prod; their ArgoCD deploys it
+                        single = the same config is rendered locally and applied
+                                 straight to each cluster's ArgoCD (no mgmt needed)
 
-  --provider <name>     Cluster provider: "k3d" (default) or "kind"
-                        k3d runs k3s (single-process control plane, ~22% less memory);
-                        kind runs a kubeadm control plane
+  --git-revision <rev>  Git branch/tag/SHA the ArgoCD config tracks (default: HEAD).
+                        Use to test changes on a pushed branch before merging.
 
   --skip-apps           Skip application deployment (infrastructure only)
   --infra-only          Same as --skip-apps
@@ -100,7 +101,7 @@ Examples:
 
 Environment Variables:
   DEPLOYMENT_MODE       Override deployment mode (multi or single)
-  CLUSTER_PROVIDER      Override cluster provider (kind or k3d)
+  GIT_REVISION          Same as --git-revision
 
 EOF
 }
@@ -125,12 +126,8 @@ parse_args() {
                 fi
                 shift 2
                 ;;
-            --provider)
-                CLUSTER_PROVIDER="$2"
-                if [[ "$CLUSTER_PROVIDER" != "kind" && "$CLUSTER_PROVIDER" != "k3d" ]]; then
-                    print_msg "$RED" "ERROR: Invalid provider '$CLUSTER_PROVIDER'. Must be 'kind' or 'k3d'"
-                    exit 1
-                fi
+            --git-revision)
+                GIT_REVISION="$2"
                 shift 2
                 ;;
             --skip-apps|--infra-only)
@@ -163,8 +160,8 @@ parse_args() {
 # Check if cluster exists (Docker container running)
 cluster_exists() {
     local cluster_name=$1
-    # Kind: kind-<name>-control-plane, k3d: k3d-kind-<name>-server-0
-    docker ps --format '{{.Names}}' | grep -qE "^(kind-${cluster_name}-control-plane|k3d-kind-${cluster_name}-server-0)$"
+    # k3d names the server container k3d-<cluster>-server-0
+    docker ps --format '{{.Names}}' | grep -qx "k3d-${cluster_name}-server-0"
 }
 
 # Check prerequisites
@@ -185,7 +182,7 @@ check_prerequisites() {
         missing_tools+=("terraform")
     fi
 
-    if [ "$CLUSTER_PROVIDER" = "k3d" ] && ! command -v k3d &> /dev/null; then
+    if ! command -v k3d &> /dev/null; then
         missing_tools+=("k3d")
     fi
 
@@ -195,7 +192,7 @@ check_prerequisites() {
         exit 1
     fi
 
-    print_msg "$GREEN" "✓ All prerequisites met (docker, kubectl, terraform)"
+    print_msg "$GREEN" "✓ All prerequisites met (docker, kubectl, terraform, k3d)"
 }
 
 # Deploy a single cluster
@@ -203,11 +200,11 @@ deploy_cluster() {
     local cluster_name=$1
     local cluster_dir="$SCRIPT_DIR/$cluster_name"
 
-    print_header "Deploying Cluster: kind-$cluster_name"
+    print_header "Deploying Cluster: $cluster_name"
 
     # Check if cluster already exists
     if cluster_exists "$cluster_name"; then
-        print_msg "$YELLOW" "⚠ Cluster kind-$cluster_name already exists"
+        print_msg "$YELLOW" "⚠ Cluster $cluster_name already exists"
         print_msg "$CYAN" "Skipping terraform apply, will run validation only"
         echo ""
         return 0
@@ -231,7 +228,7 @@ deploy_cluster() {
     print_msg "$CYAN" "→ Running terraform apply..."
     terraform apply -auto-approve
 
-    print_msg "$GREEN" "✓ Cluster kind-$cluster_name created successfully"
+    print_msg "$GREEN" "✓ Cluster $cluster_name created successfully"
     echo ""
 
     # Return to script directory
@@ -243,7 +240,7 @@ run_smoke_tests() {
     local cluster_name=$1
     local skip_app_tests=${2:-false}
 
-    print_header "Running Smoke Tests: kind-$cluster_name"
+    print_header "Running Smoke Tests: $cluster_name"
 
     # Export deployment mode for smoke tests
     export DEPLOYMENT_MODE="$DEPLOYMENT_MODE"
@@ -255,27 +252,29 @@ run_smoke_tests() {
         print_msg "$CYAN" "→ Running infrastructure tests only (skipping app tests)"
 
         # Switch to cluster context
-        export KUBECONFIG="$HOME/.kube/kind-kind-${cluster_name}"
+        export KUBECONFIG="$HOME/.kube/cuddly-disco-${cluster_name}"
 
         # Run tests 01-03
-        bash tests/01-cluster-health.sh "kind-$cluster_name" || true
-        bash tests/02-argocd-health.sh "kind-$cluster_name" || true
+        bash tests/01-cluster-health.sh "$cluster_name" || true
+        bash tests/02-argocd-health.sh "$cluster_name" || true
 
         # Only run Istio test for dev/prod
         if [[ "$cluster_name" = "dev" || "$cluster_name" = "prod" ]]; then
-            bash tests/03-istio-health.sh "kind-$cluster_name" || true
+            bash tests/03-istio-health.sh "$cluster_name" || true
         fi
     else
         # Run all tests including app tests
-        bash run-smoke-tests.sh "kind-$cluster_name"
+        bash run-smoke-tests.sh "$cluster_name"
     fi
 
     cd "$SCRIPT_DIR"
-    print_msg "$GREEN" "✓ Smoke tests completed for kind-$cluster_name"
+    print_msg "$GREEN" "✓ Smoke tests completed for $cluster_name"
     echo ""
 }
 
-# Wait for ArgoCD Application to sync
+# Wait for ArgoCD Application to be Synced and Healthy. Synced alone isn't
+# enough: the app's pods can still be starting (Progressing), and the smoke
+# tests that follow would fail.
 # Usage: wait_for_argocd_sync <app-name> <namespace> <timeout-seconds>
 wait_for_argocd_sync() {
     local app_name=$1
@@ -290,13 +289,13 @@ wait_for_argocd_sync() {
         local health_status=$(kubectl get application "$app_name" -n "$namespace" -o jsonpath='{.status.health.status}' 2>/dev/null || echo "")
 
         # Print status update if it changed
-        if [ "$sync_status" != "$last_status" ] && [ -n "$sync_status" ]; then
+        if [ "$sync_status/$health_status" != "$last_status" ] && [ -n "$sync_status" ]; then
             print_msg "$CYAN" "    Status: sync=$sync_status, health=$health_status (${elapsed}s elapsed)"
-            last_status="$sync_status"
+            last_status="$sync_status/$health_status"
         fi
 
-        if [ "$sync_status" = "Synced" ]; then
-            print_msg "$GREEN" "    ✓ $app_name synced (health: $health_status)"
+        if [ "$sync_status" = "Synced" ] && [ "$health_status" = "Healthy" ]; then
+            print_msg "$GREEN" "    ✓ $app_name synced and healthy"
             return 0
         fi
 
@@ -309,72 +308,109 @@ wait_for_argocd_sync() {
         fi
     done
 
-    print_msg "$YELLOW" "    ⚠ Timeout waiting for $app_name to sync (status: $sync_status)"
+    print_msg "$YELLOW" "    ⚠ Timeout waiting for $app_name to be Synced and Healthy (sync: $sync_status, health: $health_status)"
     return 1
 }
 
-# Deploy ArgoCD applications in single-cluster mode
+# Render platform/app-config for every registered app and environment.
+# Output is the ArgoCD config (Applications/ApplicationSets) for that cluster.
+# Usage: render_app_config <environment>
+render_app_config() {
+    local environment=$1
+    local config
+    for config in "$SCRIPT_DIR"/../apps/*/config.yaml; do
+        local app
+        app=$(basename "$(dirname "$config")")
+        echo "---"
+        helm template "${app}-${environment}" "$SCRIPT_DIR/../platform/app-config" \
+            -f "$config" \
+            --set environment="$environment" \
+            --set gitRevision="$GIT_REVISION"
+    done
+}
+
+# Wait for the main instance of every app on a cluster to sync
+# Usage: wait_for_cluster_apps <cluster> <timeout-seconds>
+wait_for_cluster_apps() {
+    local cluster_name=$1
+    local timeout=${2:-300}
+
+    export KUBECONFIG="$HOME/.kube/cuddly-disco-${cluster_name}"
+
+    local apps=""
+    local waited=0
+    # Applications appear once ArgoCD has synced the config onto the cluster
+    while [ -z "$apps" ] && [ $waited -lt 120 ]; do
+        apps=$(kubectl get applications -n argocd -l cuddly-disco.ai/instance=main \
+            -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+        [ -z "$apps" ] && { sleep 5; waited=$((waited + 5)); }
+    done
+
+    if [ -z "$apps" ]; then
+        print_msg "$YELLOW" "  ⚠ No app Applications found on ${cluster_name}"
+        return 1
+    fi
+
+    for app in $apps; do
+        print_msg "$CYAN" "  [${cluster_name}] Waiting for $app to sync..."
+        wait_for_argocd_sync "$app" "argocd" "$timeout" || true
+    done
+}
+
+# Single-cluster mode: apply the app config straight to the cluster's ArgoCD.
+# This is also the fallback if mgmt is unavailable.
 deploy_apps_single_mode() {
     local cluster_name=$1
 
-    print_header "Deploying Applications: kind-$cluster_name (Single-Cluster Mode)"
+    print_header "Deploying Applications: $cluster_name (Single-Cluster Mode)"
 
-    export KUBECONFIG="$HOME/.kube/kind-kind-${cluster_name}"
+    export KUBECONFIG="$HOME/.kube/cuddly-disco-${cluster_name}"
 
-    print_msg "$CYAN" "→ Deploying backend application..."
-    kubectl apply -f "$SCRIPT_DIR/../k8s/argocd-apps/backend-app.yaml"
+    print_msg "$CYAN" "→ Applying app config to ${cluster_name} ArgoCD (revision: $GIT_REVISION)..."
+    render_app_config "$cluster_name" | kubectl apply -f -
 
-    print_msg "$CYAN" "→ Waiting for backend to sync..."
-    wait_for_argocd_sync "backend" "argocd" 300 || true
+    wait_for_cluster_apps "$cluster_name" 300
 
-    print_msg "$CYAN" "→ Deploying frontend application..."
-    if [ "$cluster_name" = "dev" ]; then
-        kubectl apply -f "$SCRIPT_DIR/../k8s/argocd-apps/frontend-app-dev.yaml"
-    else
-        kubectl apply -f "$SCRIPT_DIR/../k8s/argocd-apps/frontend-app.yaml"
-    fi
-
-    print_msg "$CYAN" "→ Waiting for frontend to sync..."
-    wait_for_argocd_sync "frontend" "argocd" 300 || true
-
-    print_msg "$GREEN" "✓ Applications deployed to kind-$cluster_name"
+    print_msg "$GREEN" "✓ Applications deployed to $cluster_name"
     echo ""
 }
 
-# Deploy ArgoCD ApplicationSet in multi-cluster mode
+# Multi-cluster mode: mgmt puts each app's ArgoCD config onto dev/prod,
+# then dev/prod's own ArgoCD deploys the apps.
+# Usage: deploy_apps_multi_mode <deploy_dev> <deploy_prod>
 deploy_apps_multi_mode() {
-    print_header "Deploying Applications: kind-mgmt (Multi-Cluster Mode)"
+    local deploy_dev=${1:-true}
+    local deploy_prod=${2:-true}
 
-    export KUBECONFIG="$HOME/.kube/kind-kind-mgmt"
+    print_header "Deploying Applications: mgmt (Multi-Cluster Mode)"
 
-    print_msg "$CYAN" "→ Deploying team-apps ApplicationSet..."
-    kubectl apply -f "$SCRIPT_DIR/../k8s/argocd-appsets/team-apps.yaml"
+    export KUBECONFIG="$HOME/.kube/cuddly-disco-mgmt"
+
+    print_msg "$CYAN" "→ Deploying app-config ApplicationSet (revision: $GIT_REVISION)..."
+    sed "s#revision: HEAD#revision: ${GIT_REVISION}#; s#targetRevision: HEAD#targetRevision: ${GIT_REVISION}#; s#value: HEAD#value: ${GIT_REVISION}#" \
+        "$SCRIPT_DIR/../platform/appsets/app-config.yaml" | kubectl apply -f -
 
     print_msg "$CYAN" "→ Waiting for ApplicationSet to generate applications..."
     sleep 10
 
-    print_msg "$CYAN" "→ Checking generated applications..."
-    local app_count=$(kubectl get applications -n argocd --no-headers 2>/dev/null | wc -l)
-    print_msg "$CYAN" "  Found $app_count applications"
-    kubectl get applications -n argocd
-
-    print_msg "$CYAN" "→ Waiting for applications to sync..."
-    # Get all generated application names dynamically
-    local apps=$(kubectl get applications -n argocd -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+    local apps
+    apps=$(kubectl get applications -n argocd -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || echo "")
+    print_msg "$CYAN" "  Found $(echo "$apps" | wc -w) app-config applications on mgmt"
 
     if [ -n "$apps" ]; then
-        local total_apps=$(echo "$apps" | wc -w)
-        local current=1
         for app in $apps; do
-            print_msg "$CYAN" "  [$current/$total_apps] Waiting for $app to sync..."
+            print_msg "$CYAN" "  [mgmt] Waiting for $app to sync..."
             wait_for_argocd_sync "$app" "argocd" 180 || true
-            ((current++))
         done
     else
         print_msg "$YELLOW" "  ⚠ No applications found to wait for"
     fi
 
-    print_msg "$GREEN" "✓ ApplicationSet deployed and applications synced"
+    print_msg "$CYAN" "→ Waiting for dev/prod ArgoCD to deploy the apps..."
+    [ "$deploy_dev" = true ] && { wait_for_cluster_apps "dev" 300 || true; }
+    [ "$deploy_prod" = true ] && { wait_for_cluster_apps "prod" 300 || true; }
+
+    print_msg "$GREEN" "✓ App config deployed via mgmt and applications synced"
     echo ""
 }
 
@@ -390,9 +426,9 @@ print_summary() {
     print_msg "$CYAN" "Clusters Deployed:"
     for cluster in "${CLUSTERS_TO_DEPLOY[@]}"; do
         if cluster_exists "$cluster"; then
-            print_msg "$GREEN" "  ✓ kind-$cluster"
+            print_msg "$GREEN" "  ✓ $cluster"
         else
-            print_msg "$RED" "  ✗ kind-$cluster (failed or skipped)"
+            print_msg "$RED" "  ✗ $cluster (failed or skipped)"
         fi
     done
 
@@ -405,11 +441,11 @@ print_summary() {
 
     if cluster_exists "dev"; then
         echo ""
-        print_msg "$YELLOW" "Dev Cluster (kind-dev):"
-        print_msg "$NC" "  Kubeconfig: $HOME/.kube/kind-kind-dev"
+        print_msg "$YELLOW" "Dev Cluster (dev):"
+        print_msg "$NC" "  Kubeconfig: $HOME/.kube/cuddly-disco-dev"
         print_msg "$NC" "  ArgoCD UI: http://localhost:30080"
         print_msg "$NC" "  Frontend: http://dev.cuddly-disco.ai.localhost:3000"
-        print_msg "$NC" "  Command: export KUBECONFIG=~/.kube/kind-kind-dev"
+        print_msg "$NC" "  Command: export KUBECONFIG=~/.kube/cuddly-disco-dev"
 
         if [ -f "$SCRIPT_DIR/dev/terraform.tfstate" ]; then
             print_msg "$NC" "  ArgoCD Password Command:"
@@ -419,11 +455,11 @@ print_summary() {
 
     if cluster_exists "prod"; then
         echo ""
-        print_msg "$YELLOW" "Prod Cluster (kind-prod):"
-        print_msg "$NC" "  Kubeconfig: $HOME/.kube/kind-kind-prod"
+        print_msg "$YELLOW" "Prod Cluster (prod):"
+        print_msg "$NC" "  Kubeconfig: $HOME/.kube/cuddly-disco-prod"
         print_msg "$NC" "  ArgoCD UI: http://localhost:30081"
         print_msg "$NC" "  Frontend: http://cuddly-disco.ai.localhost:3001"
-        print_msg "$NC" "  Command: export KUBECONFIG=~/.kube/kind-kind-prod"
+        print_msg "$NC" "  Command: export KUBECONFIG=~/.kube/cuddly-disco-prod"
 
         if [ -f "$SCRIPT_DIR/prod/terraform.tfstate" ]; then
             print_msg "$NC" "  ArgoCD Password Command:"
@@ -433,10 +469,10 @@ print_summary() {
 
     if cluster_exists "mgmt"; then
         echo ""
-        print_msg "$YELLOW" "Management Cluster (kind-mgmt):"
-        print_msg "$NC" "  Kubeconfig: $HOME/.kube/kind-kind-mgmt"
+        print_msg "$YELLOW" "Management Cluster (mgmt):"
+        print_msg "$NC" "  Kubeconfig: $HOME/.kube/cuddly-disco-mgmt"
         print_msg "$NC" "  ArgoCD UI: http://localhost:30082"
-        print_msg "$NC" "  Command: export KUBECONFIG=~/.kube/kind-kind-mgmt"
+        print_msg "$NC" "  Command: export KUBECONFIG=~/.kube/cuddly-disco-mgmt"
 
         if [ -f "$SCRIPT_DIR/mgmt/terraform.tfstate" ]; then
             print_msg "$NC" "  ArgoCD Password Command:"
@@ -444,7 +480,7 @@ print_summary() {
         fi
 
         print_msg "$NC" "  Registered Clusters:"
-        export KUBECONFIG="$HOME/.kube/kind-kind-mgmt"
+        export KUBECONFIG="$HOME/.kube/cuddly-disco-mgmt"
         kubectl get secrets -n argocd -l argocd.argoproj.io/secret-type=cluster --no-headers 2>/dev/null | awk '{print "    - " $1}' || print_msg "$NC" "    (none)"
     fi
 
@@ -460,12 +496,9 @@ print_summary() {
 # Main deployment workflow
 main() {
     parse_args "$@"
-    # Picked up by every environment's cluster_provider variable
-    export TF_VAR_cluster_provider="$CLUSTER_PROVIDER"
 
     print_header "Cluster Deployment Tool"
     print_msg "$CYAN" "Mode: $DEPLOYMENT_MODE"
-    print_msg "$CYAN" "Provider: $CLUSTER_PROVIDER"
     print_msg "$CYAN" "Clusters: ${CLUSTERS_TO_DEPLOY[*]}"
     print_msg "$CYAN" "Skip Apps: $SKIP_APPS"
     echo ""
@@ -490,6 +523,17 @@ main() {
 
     local dev_pid=""
     local prod_pid=""
+    local phase1_failed=false
+
+    # The clusters share one Docker network so mgmt can reach them by name.
+    # Create it up front: if dev and prod both try to create it in parallel,
+    # one of them fails with "network already exists".
+    if [ "$deploy_dev" = true ] || [ "$deploy_prod" = true ]; then
+        if ! docker network inspect cuddly-lab >/dev/null 2>&1; then
+            print_msg "$CYAN" "→ Creating shared Docker network cuddly-lab..."
+            docker network create cuddly-lab >/dev/null
+        fi
+    fi
 
     if [ "$deploy_dev" = true ]; then
         print_msg "$CYAN" "→ Starting dev cluster deployment in background..."
@@ -506,12 +550,19 @@ main() {
     # Wait for both to complete
     if [ -n "$dev_pid" ]; then
         print_msg "$CYAN" "→ Waiting for dev cluster..."
-        wait $dev_pid || print_msg "$RED" "⚠ Dev cluster deployment had errors"
+        wait $dev_pid || { print_msg "$RED" "✗ Dev cluster deployment failed"; phase1_failed=true; }
     fi
 
     if [ -n "$prod_pid" ]; then
         print_msg "$CYAN" "→ Waiting for prod cluster..."
-        wait $prod_pid || print_msg "$RED" "⚠ Prod cluster deployment had errors"
+        wait $prod_pid || { print_msg "$RED" "✗ Prod cluster deployment failed"; phase1_failed=true; }
+    fi
+
+    # Stop here: mgmt would register only the clusters that exist, and the
+    # rest of the run would look like it worked
+    if [ "$phase1_failed" = true ]; then
+        print_msg "$RED" "ERROR: Phase 1 failed, see the errors above. Fix them and re-run."
+        exit 1
     fi
 
     if [ "$deploy_dev" = true ] || [ "$deploy_prod" = true ]; then
@@ -570,7 +621,7 @@ main() {
             # Multi-cluster mode: deploy ApplicationSet to mgmt
             if [ "$deploy_mgmt" = true ]; then
                 print_msg "$CYAN" "→ Deploying ApplicationSet to mgmt cluster..."
-                deploy_apps_multi_mode
+                deploy_apps_multi_mode "$deploy_dev" "$deploy_prod"
                 print_msg "$GREEN" "✓ ApplicationSet deployment complete"
             else
                 print_msg "$YELLOW" "⚠ Skipping multi-cluster app deployment (mgmt cluster not deployed)"

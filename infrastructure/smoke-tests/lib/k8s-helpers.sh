@@ -173,9 +173,13 @@ check_gateway_ready() {
 get_cluster_context() {
     local cluster_name=$1
 
-    # For kind clusters, context is usually kind-<cluster-name>
-    if kubectl config get-contexts -o name | grep -q "kind-${cluster_name}"; then
-        echo "kind-${cluster_name}"
+    # The k8s module names the context after the cluster ("dev")
+    if kubectl config get-contexts -o name | grep -qx "$cluster_name"; then
+        echo "$cluster_name"
+        return 0
+    # k3d's default name, for clusters created outside Terraform
+    elif kubectl config get-contexts -o name | grep -qx "k3d-${cluster_name}"; then
+        echo "k3d-${cluster_name}"
         return 0
     elif kubectl config get-contexts -o name | grep -q "$cluster_name"; then
         echo "$cluster_name"
@@ -192,8 +196,8 @@ switch_cluster_context() {
     local cluster_name=$1
 
     # First, try to use the kubeconfig file directly (Terraform pattern)
-    # Format: ~/.kube/kind-<cluster-name>
-    local kubeconfig_file="$HOME/.kube/kind-${cluster_name}"
+    # Format: ~/.kube/cuddly-disco-<cluster-name>
+    local kubeconfig_file="$HOME/.kube/cuddly-disco-${cluster_name}"
     if [ -f "$kubeconfig_file" ]; then
         export KUBECONFIG="$kubeconfig_file"
         # Verify we can connect

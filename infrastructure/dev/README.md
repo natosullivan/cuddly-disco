@@ -1,13 +1,16 @@
 # Development Kubernetes Cluster
 
-This directory contains Terraform configuration for creating a local Kind cluster for development.
+Terraform configuration for the local dev cluster (k3d), with ArgoCD and Istio.
+You'll usually create it with `../deploy-clusters.sh` rather than by hand. Dev runs the main
+instance of each app plus branch deployments: see [docs/PLATFORM-APPS.md](../../docs/PLATFORM-APPS.md).
 
 ## Configuration
 
-- **Cluster Name:** `kind-dev`
-- **Kubernetes Version:** v1.37.0
+- **Cluster Name:** `dev`
+- **Kubernetes Version:** v1.37 (`rancher/k3s:v1.37.3-k3s1`)
 - **Worker Nodes:** 0 (control-plane only)
-- **Exposed Ports:** 3000 (frontend)
+- **ArgoCD UI:** http://localhost:30080
+- **Frontend:** http://dev.cuddly-disco.ai.localhost:3000 (Istio Gateway, NodePort 30001)
 
 ## Prerequisites
 
@@ -37,10 +40,10 @@ terraform apply
 
 ### Access the cluster
 
-After applying, the kubeconfig will be written to `~/.kube/kind-kind-dev`:
+After applying, the kubeconfig will be written to `~/.kube/cuddly-disco-dev`:
 
 ```bash
-export KUBECONFIG=~/.kube/kind-kind-dev
+export KUBECONFIG=~/.kube/cuddly-disco-dev
 kubectl get nodes
 ```
 
@@ -66,6 +69,6 @@ terraform destroy
 
 ## Port Mappings
 
-The frontend port (3000) is exposed to the host, allowing you to access services running in the cluster at `http://localhost:3000`.
+The Istio Gateway (NodePort 30001) is exposed on host port 3000, so the frontend is at `http://dev.cuddly-disco.ai.localhost:3000`. Branch deployments are reached with an `X-Version: <branch>` header.
 
 The backend port (5000) is NOT exposed to the host as services should communicate within the cluster.

@@ -1,0 +1,13 @@
+# App registration. This is the only file the platform needs from an app team
+# (alongside the Helm chart in chart/). The mgmt cluster reads it and puts
+# the right ArgoCD config onto each cluster listed in "environments".
+name: backend                  # must match the folder name (apps/<name>/)
+namespace: backend
+environments: [dev, prod]
+
+# Dev only: deploy a version of the app for each PR that changes it.
+# The backend is internal only, so branch versions get their own Service
+# (backend-<branch>) instead of a header-based route.
+# A PR that changes anything in this app's folder gets one.
+branchDeployments:
+  enabled: true

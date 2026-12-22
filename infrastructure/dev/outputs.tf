@@ -4,7 +4,7 @@ output "kubeconfig_path" {
 }
 
 output "cluster_name" {
-  description = "Name of the created Kind cluster"
+  description = "Cluster name (also its kubeconfig context and ArgoCD cluster name)"
   value       = module.k8s.cluster_name
 }
 

@@ -1,0 +1,66 @@
+name: Cleanup Branch Images
+
+# Deletes branch deployment images (<app>:<branch>-<sha8>) from GHCR.
+# - When a PR is closed or merged: that branch's images. ArgoCD has already
+#   removed the deployment, because the PR generator drops closed PRs.
+# - Weekly: branch images not updated for 14 days whose PR isn't open, as a
+#   backstop for PRs whose cleanup didn't run.
+# Release images (v1.2.3, latest) are never deleted. Logic and tests:
+# .github/scripts/cleanup-branch-images.sh
+
+on:
+  pull_request:
+    branches: [ main ]
+    types: [ closed ]
+  schedule:
+    - cron: '0 3 * * 0'  # Sundays 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Delete branch images not updated for this many days'
+        required: true
+        default: '14'
+      dry_run:
+        description: 'Only list what would be deleted'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# Shares the branch deployments group, so closing a PR cancels any image
+# build still running for it (which would otherwise push after cleanup)
+concurrency:
+  group: branch-deployments-${{ github.event.pull_request.number || 'sweep' }}
+  cancel-in-progress: true
+
+jobs:
+  cleanup:
+    name: Delete Branch Images
+    runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Delete this PR's branch images
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          BRANCH=$(bash infrastructure/sanitize-branch-name.sh "$HEAD_REF")
+          bash .github/scripts/cleanup-branch-images.sh branch "$BRANCH"
+
+      - name: Delete stale branch images
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DAYS: ${{ github.event.inputs.days || '14' }}
+          DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+        run: bash .github/scripts/cleanup-branch-images.sh stale "$DAYS"

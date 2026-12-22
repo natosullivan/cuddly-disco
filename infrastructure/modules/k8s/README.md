@@ -1,31 +1,19 @@
-# Kubernetes Cluster Module (k3d or Kind)
+# Kubernetes Cluster Module (k3d)
 
-This Terraform module creates a local Kubernetes cluster using either
-[k3d](https://k3d.io/) (k3s in Docker, the default) or
-[Kind](https://kind.sigs.k8s.io/), selected with `cluster_provider`.
-Both expose the same outputs, so the ArgoCD/Istio modules work unchanged.
+Creates a local Kubernetes cluster with [k3d](https://k3d.io/) (k3s in Docker).
 
-| | k3d (default) | Kind |
-|---|---|---|
-| Image | `k3s_image` (`rancher/k3s:v1.37.3-k3s1`) | `kindest/node:${kubernetes_version}` |
-| Control plane | k3s single process, SQLite (kine) | kubeadm: etcd + separate components |
-| Requires | `k3d` CLI | nothing extra (Terraform provider bundles kind) |
-| Docker network | `docker_network` (`cuddly-lab`) | `kind` |
-| API endpoint for other clusters | `https://k3d-<name>-server-0:6443` | `https://<name>-control-plane:6443` |
-
-## Features
-
-- Creates a Kind cluster with configurable number of nodes
-- Supports control-plane only or multi-node configurations
-- Configurable port mappings for exposing services
-- Automatic kubeconfig generation and file management
-- Supports multiple Kubernetes versions
+- k3s single-process control plane (SQLite via kine instead of etcd); version set by `k3s_image`
+- traefik, servicelb and the bundled Gateway API CRDs are disabled so Istio owns ingress
+- All clusters join the `cuddly-lab` Docker network, so mgmt's ArgoCD reaches the others
+  at `https://k3d-<name>-server-0:6443`
+- Writes a kubeconfig to `~/.kube/cuddly-disco-<name>` with the context named `<name>`
+- Driven through the k3d CLI (the community Terraform providers lag behind k3d releases)
 
 ## Prerequisites
 
 - Docker installed and running
 - Terraform >= 1.0
-- (Optional) Kind CLI for manual cluster management
+- [k3d](https://k3d.io/) CLI
 
 ## Usage
 
@@ -45,9 +33,8 @@ module "k8s" {
 module "k8s" {
   source = "../modules/k8s"
 
-  cluster_name       = "my-cluster"
-  kubernetes_version = "v1.37.0"
-  num_worker_nodes   = 2
+  cluster_name     = "my-cluster"
+  num_worker_nodes = 2
 }
 ```
 
@@ -78,11 +65,11 @@ module "k8s" {
 
 | Name | Description | Type | Default | Required |
 |------|-------------|------|---------|----------|
-| cluster_name | Name of the Kind cluster | `string` | n/a | yes |
-| kubernetes_version | Kubernetes version for the cluster nodes | `string` | `"v1.37.0"` | no |
-| num_worker_nodes | Number of worker nodes (0 = control-plane only) | `number` | `0` | no |
-| extra_port_mappings | Port mappings to expose services to host | `list(object)` | `[]` | no |
-| wait_for_ready | Wait for cluster to be ready before completing | `bool` | `true` | no |
+| cluster_name | Cluster name; also the kubeconfig context and ArgoCD cluster name | `string` | n/a | yes |
+| num_worker_nodes | Number of k3d agents (0 = server only) | `number` | `0` | no |
+| extra_port_mappings | Port mappings to expose services to host | `list(object)` | ArgoCD 30080 | no |
+| k3s_image | k3s image (sets the Kubernetes version) | `string` | `"rancher/k3s:v1.37.3-k3s1"` | no |
+| docker_network | Docker network shared by all clusters | `string` | `"cuddly-lab"` | no |
 
 ### extra_port_mappings Object Structure
 
@@ -101,19 +88,20 @@ module "k8s" {
 | kubeconfig | Raw kubeconfig file content | yes |
 | kubeconfig_path | Path to the kubeconfig file | no |
 | cluster_name | Name of the created cluster | no |
-| cluster_endpoint | Kubernetes API server endpoint | no |
+| cluster_endpoint | Kubernetes API server endpoint (from the host) | no |
+| cluster_endpoint_internal | API endpoint on the shared Docker network (used by mgmt's ArgoCD) | no |
 | client_certificate | Client certificate for authentication | yes |
 | client_key | Client key for authentication | yes |
 | cluster_ca_certificate | Cluster CA certificate | yes |
 
 ## Using the Cluster
 
-After applying the Terraform configuration, the kubeconfig file will be automatically written to `~/.kube/kind-{cluster-name}`.
+After applying the Terraform configuration, the kubeconfig file will be automatically written to `~/.kube/cuddly-disco-{cluster-name}`.
 
 To use kubectl with the cluster:
 
 ```bash
-export KUBECONFIG=~/.kube/kind-{cluster-name}
+export KUBECONFIG=~/.kube/cuddly-disco-{cluster-name}
 kubectl get nodes
 ```
 
@@ -127,8 +115,7 @@ kubectl get nodes
 ## Notes
 
 - The kubeconfig file is automatically managed by Terraform
-- Port mappings are applied to the control-plane node
-- Worker nodes do not have port mappings (services should use NodePort or LoadBalancer)
+- Port mappings bind directly on the server node (`--no-lb`)
 - The cluster runs entirely in Docker containers
 
 ## Cleaning Up
@@ -139,4 +126,4 @@ To destroy the cluster:
 terraform destroy
 ```
 
-This will remove the Kind cluster and the associated kubeconfig file.
+This deletes the k3d cluster and its kubeconfig file.

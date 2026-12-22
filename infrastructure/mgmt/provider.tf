@@ -1,5 +1,3 @@
-provider "kind" {}
-
 provider "local" {}
 
 provider "kubernetes" {

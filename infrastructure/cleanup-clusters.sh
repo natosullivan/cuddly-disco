@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# cleanup-clusters.sh - Delete all Kind clusters and Terraform state files
+# cleanup-clusters.sh - Delete all k3d clusters, the shared network, Terraform state and kubeconfigs
 # Usage: ./cleanup-clusters.sh
 
 set -e
@@ -36,9 +36,9 @@ CLUSTERS=("dev" "prod" "mgmt" "localdev")
 print_header "Cluster Cleanup Tool"
 
 # Ask for confirmation
-print_msg "$YELLOW" "This will delete the following Kind clusters and their Terraform state:"
+print_msg "$YELLOW" "This will delete the following k3d clusters and their Terraform state:"
 for cluster in "${CLUSTERS[@]}"; do
-    print_msg "$CYAN" "  - kind-$cluster"
+    print_msg "$CYAN" "  - $cluster"
 done
 echo ""
 read -p "Are you sure you want to continue? (yes/no): " -r
@@ -49,22 +49,21 @@ if [[ ! $REPLY =~ ^[Yy][Ee][Ss]$ ]]; then
     exit 0
 fi
 
-print_header "Deleting Clusters (Kind or k3d)"
+print_header "Deleting Clusters"
 
-# Delete clusters (whichever provider created them)
 for cluster in "${CLUSTERS[@]}"; do
-    if command -v kind &>/dev/null && kind get clusters 2>/dev/null | grep -q "^kind-$cluster$"; then
-        print_msg "$CYAN" "→ Deleting Kind cluster: kind-$cluster"
-        kind delete cluster --name "kind-$cluster"
-        print_msg "$GREEN" "✓ Cluster kind-$cluster deleted"
-    elif command -v k3d &>/dev/null && k3d cluster get "kind-$cluster" &>/dev/null; then
-        print_msg "$CYAN" "→ Deleting k3d cluster: kind-$cluster"
-        k3d cluster delete "kind-$cluster"
-        print_msg "$GREEN" "✓ Cluster kind-$cluster deleted"
+    if k3d cluster get "$cluster" &>/dev/null; then
+        print_msg "$CYAN" "→ Deleting k3d cluster: $cluster"
+        k3d cluster delete "$cluster"
+        print_msg "$GREEN" "✓ Cluster $cluster deleted"
     else
-        print_msg "$YELLOW" "⊘ Cluster kind-$cluster does not exist"
+        print_msg "$YELLOW" "⊘ Cluster $cluster does not exist"
     fi
 done
+
+if docker network inspect cuddly-lab &>/dev/null; then
+    docker network rm cuddly-lab >/dev/null && print_msg "$GREEN" "✓ Removed Docker network cuddly-lab"
+fi
 
 print_header "Cleaning Up Terraform State"
 
@@ -82,7 +81,7 @@ for cluster in "${CLUSTERS[@]}"; do
         rm -rf "$cluster_dir/.terraform"
 
         # Remove generated gateway manifest files
-        rm -f "$cluster_dir/gateway-*.yaml"
+        rm -f "$cluster_dir"/gateway-*.yaml
 
         print_msg "$GREEN" "✓ Cleaned up $cluster directory"
     else
@@ -94,7 +93,7 @@ print_header "Cleaning Up Kubeconfig Files"
 
 # Clean up kubeconfig files
 for cluster in "${CLUSTERS[@]}"; do
-    kubeconfig_file="$HOME/.kube/kind-kind-$cluster"
+    kubeconfig_file="$HOME/.kube/cuddly-disco-$cluster"
 
     if [ -f "$kubeconfig_file" ]; then
         print_msg "$CYAN" "→ Removing kubeconfig: $kubeconfig_file"

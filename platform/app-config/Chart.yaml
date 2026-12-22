@@ -1,0 +1,8 @@
+apiVersion: v2
+name: app-config
+description: >-
+  Platform chart rendered by the mgmt cluster's ArgoCD into each target cluster's
+  ArgoCD namespace. It turns an app's config.yaml into the ArgoCD resources that
+  the target cluster's own ArgoCD uses to deploy the app.
+type: application
+version: 0.1.0

@@ -1,10 +1,8 @@
 module "k8s" {
   source = "../modules/k8s"
 
-  cluster_name       = var.cluster_name
-  cluster_provider   = var.cluster_provider
-  kubernetes_version = var.kubernetes_version
-  num_worker_nodes   = var.num_worker_nodes
+  cluster_name     = var.cluster_name
+  num_worker_nodes = var.num_worker_nodes
 
   # Expose ArgoCD UI (30080 → host 30082)
   extra_port_mappings = var.extra_port_mappings
@@ -21,7 +19,7 @@ module "argocd" {
   server_nodeport     = 30080
   enable_insecure     = true # For local management without TLS
 
-  # Lab sizing for the hub ArgoCD (6 apps across 2 clusters). Requests are
+  # Lab sizing for the hub ArgoCD (one app-config app per app per cluster). Requests are
   # ~measured idle usage; limits leave headroom for sync/render spikes.
   # Chart defaults (no requests, 20/10 processors, 120s reconcile) are
   # sized for hundreds of apps.

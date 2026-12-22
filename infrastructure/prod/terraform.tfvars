@@ -1,7 +1,6 @@
-# Development environment configuration for Kind cluster
-cluster_name       = "kind-prod"
-kubernetes_version = "v1.37.0"
-num_worker_nodes   = 0
+# Production environment configuration
+cluster_name     = "prod"
+num_worker_nodes = 0
 
 # Expose ArgoCD UI and frontend ports (different from dev to avoid conflicts)
 extra_port_mappings = [

@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Cluster Footprint Measurement Tool
-# Captures CPU/memory usage and resource requests for every local Kind or k3d
+# Captures CPU/memory usage and resource requests for every local k3d
 # cluster, broken down per namespace, so optimizations can be compared
 # against a baseline.
 #
@@ -31,25 +31,24 @@ STAMP="$(date +%Y%m%d-%H%M%S)"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
-for tool in docker kubectl python3; do
+for tool in docker kubectl k3d python3; do
     command -v "$tool" &>/dev/null || { echo "ERROR: $tool not found" >&2; exit 1; }
 done
 
-# Discover clusters by the labels Kind and k3d put on node containers.
-# Each line: <cluster>\t<provider>\t<container>
+# Discover clusters by the labels k3d puts on node containers.
+# Each line: <cluster>\tk3d\t<container> (the provider column is kept so the
+# CSV stays comparable with older runs)
 # '|' separator: read collapses runs of whitespace IFS (tabs), which would
 # shift fields when a label is empty
-docker ps --format '{{.Names}}|{{.Label "io.x-k8s.kind.cluster"}}|{{.Label "k3d.cluster"}}|{{.Label "k3d.role"}}' |
-while IFS='|' read -r name kind_cluster k3d_cluster k3d_role; do
-    if [ -n "$kind_cluster" ]; then
-        printf '%s\tkind\t%s\n' "$kind_cluster" "$name"
-    elif [ -n "$k3d_cluster" ] && [[ "$k3d_role" == "server" || "$k3d_role" == "agent" ]]; then
+docker ps --format '{{.Names}}|{{.Label "k3d.cluster"}}|{{.Label "k3d.role"}}' |
+while IFS='|' read -r name k3d_cluster k3d_role; do
+    if [ -n "$k3d_cluster" ] && [[ "$k3d_role" == "server" || "$k3d_role" == "agent" ]]; then
         printf '%s\tk3d\t%s\n' "$k3d_cluster" "$name"
     fi
 done | sort > "$WORK/nodes.tsv"
 
 if [ ! -s "$WORK/nodes.tsv" ]; then
-    echo "ERROR: no running Kind or k3d clusters found" >&2
+    echo "ERROR: no running k3d clusters found" >&2
     exit 1
 fi
 
@@ -61,7 +60,7 @@ echo ""
 # cumulative usage counter (usageNanoCores isn't populated everywhere).
 snapshot() {
     local suffix=$1
-    while IFS=$'\t' read -r cluster provider node; do
+    while IFS=$'\t' read -r cluster _provider node; do
         docker exec "$node" crictl stats -o json > "$WORK/$node.$suffix.json" 2>/dev/null || echo '{"stats":[]}' > "$WORK/$node.$suffix.json"
         # Whole-node CPU counter (node container's cgroup root), in microseconds
         docker exec "$node" sh -c "awk '/^usage_usec/ {print \$2}' /sys/fs/cgroup/cpu.stat" > "$WORK/$node.$suffix.cpu" 2>/dev/null || echo 0 > "$WORK/$node.$suffix.cpu"
@@ -80,13 +79,8 @@ cut -f3 "$WORK/nodes.tsv" | xargs docker stats --no-stream \
 
 # Pod specs (for requests) per cluster
 for cluster in $(cut -f1 "$WORK/nodes.tsv" | sort -u); do
-    provider=$(awk -F'\t' -v c="$cluster" '$1==c {print $2; exit}' "$WORK/nodes.tsv")
     kubeconfig="$WORK/$cluster.kubeconfig"
-    if [ "$provider" = "kind" ]; then
-        kind get kubeconfig --name "$cluster" > "$kubeconfig"
-    else
-        k3d kubeconfig get "$cluster" > "$kubeconfig"
-    fi
+    k3d kubeconfig get "$cluster" > "$kubeconfig"
     kubectl --kubeconfig "$kubeconfig" get pods -A -o json > "$WORK/$cluster.pods.json"
 done
 
