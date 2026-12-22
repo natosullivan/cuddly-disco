@@ -1,11 +1,11 @@
 #!/bin/bash
 # Tests for sanitize-branch-name.sh, and a check that it gives the same result
-# as the ArgoCD expression in k8s/platform/app-config (rendered with helm, which
+# as the ArgoCD expression in platform/app-config (rendered with helm, which
 # uses the same Go template + Sprig functions as ArgoCD ApplicationSets).
 set -u
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/sanitize-branch-name.sh"
-HELPERS="$SCRIPT_DIR/../k8s/platform/app-config/templates/_helpers.tpl"
+HELPERS="$SCRIPT_DIR/../platform/app-config/templates/_helpers.tpl"
 
 # input|expected
 CASES=(

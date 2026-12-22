@@ -1,5 +1,5 @@
 # Values for this chart come from two places:
-#   1. The app's own k8s/team-apps/<app>/config.yaml (passed as a values file by mgmt)
+#   1. The app's own apps/<app>/config.yaml (passed as a values file by mgmt)
 #   2. Parameters set by the mgmt "app-config" ApplicationSet (environment, gitRevision)
 
 # --- Set by the mgmt ApplicationSet ---
@@ -17,7 +17,5 @@ environments: []         # Environments the app should run in, e.g. [dev, prod]
 
 branchDeployments:
   enabled: false         # Dev only: deploy a version per labelled PR
-  source: ""             # Used by CI: the app's code folder (and docker build context).
-                         # A PR touching it or the chart folder gets a branch deployment.
   requeueAfterSeconds: 180
   githubTokenSecret: github-token   # Secret in the argocd namespace with key "token"

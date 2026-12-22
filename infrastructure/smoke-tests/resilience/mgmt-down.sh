@@ -254,7 +254,7 @@ if [ "$WAIT_FOR_PUSH" = true ]; then
     rev=$(app_field dev frontend '{.spec.source.targetRevision}')
     echo ""
     echo -e "${YELLOW}mgmt is down. Push a commit to '$rev' now (e.g. change location in"
-    echo -e "k8s/team-apps/frontend/values-dev.yaml). Waiting up to ${TIMEOUT}s...${NC}"
+    echo -e "apps/frontend/chart/values-dev.yaml). Waiting up to ${TIMEOUT}s...${NC}"
     moved() { local r; r=$(app_field dev frontend '{.status.sync.revision}'); [ -n "$r" ] && [ "$r" != "$1" ] && app_synced_healthy dev frontend; }
     start=$(date +%s)
     if wait_until "$TIMEOUT" moved "$before"; then

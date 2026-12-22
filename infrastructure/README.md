@@ -428,5 +428,6 @@ cd smoke-tests && ./run-smoke-tests.sh prod
 ## Additional Resources
 
 - [CLAUDE.md](../CLAUDE.md) - Full project documentation
-- [k8s/](../k8s/) - Helm charts and ArgoCD apps
+- [apps/](../apps/) - App code, Helm charts and `config.yaml` registrations
+- [platform/](../platform/) - The app-config chart and mgmt's ApplicationSet
 - [smoke-tests/](smoke-tests/) - Test framework details

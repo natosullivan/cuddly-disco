@@ -7,7 +7,7 @@
 
 {{/* Path to the app's Helm chart in the repo */}}
 {{- define "app-config.chartPath" -}}
-k8s/team-apps/{{ .Values.name }}
+apps/{{ .Values.name }}/chart
 {{- end -}}
 
 {{/* Labels added to every generated ArgoCD resource */}}

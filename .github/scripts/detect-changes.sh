@@ -39,8 +39,15 @@ matches() {
   if echo "$CHANGED" | grep -qE "$1"; then echo true; else echo false; fi
 }
 
-frontend=$(matches '^(apps/frontend/|\.github/scripts/test-frontend-container\.sh$)')
-backend=$(matches '^(apps/backend/|\.github/scripts/test-backend-container\.sh$)')
+# App code: anything in apps/<app>/ except its Helm chart and config.yaml, so a
+# chart-only change skips the app's code tests (the helm checks still run)
+CODE=$(echo "$CHANGED" | grep -vE '^apps/[^/]+/(chart/|config\.yaml$)' || true)
+code_matches() {
+  if echo "$CODE" | grep -qE "$1"; then echo true; else echo false; fi
+}
+
+frontend=$(code_matches '^(apps/frontend/|\.github/scripts/test-frontend-container\.sh$)')
+backend=$(code_matches '^(apps/backend/|\.github/scripts/test-backend-container\.sh$)')
 apps=false
 if [ "$frontend" = true ] || [ "$backend" = true ]; then apps=true; fi
 
@@ -48,5 +55,5 @@ echo "frontend=$frontend"
 echo "backend=$backend"
 echo "apps=$apps"
 echo "terraform=$(matches '^infrastructure/')"
-echo "helm=$(matches '^k8s/')"
-echo "branch_naming=$(matches '^(infrastructure/(test-)?sanitize-branch-name\.sh|k8s/platform/app-config/templates/_helpers\.tpl)$')"
+echo "helm=$(matches '^(platform/|apps/[^/]+/(chart/|config\.yaml$))')"
+echo "branch_naming=$(matches '^(infrastructure/(test-)?sanitize-branch-name\.sh|platform/app-config/templates/_helpers\.tpl)$')"

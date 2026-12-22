@@ -35,11 +35,12 @@ A simple two-tier application that displays encouraging messages. The frontend s
 │       ├── package.json
 │       ├── next.config.mjs
 │       ├── vitest.config.ts
-│       └── Dockerfile
-├── k8s/                  # Kubernetes manifests
-│   ├── argocd-appsets/   # mgmt's app-config ApplicationSet
-│   ├── platform/         # app-config chart (ArgoCD config each cluster gets)
-│   └── team-apps/        # App Helm charts + config.yaml registrations
+│       ├── Dockerfile
+│       ├── config.yaml   # Platform registration (each app has one)
+│       └── chart/        # Helm chart + dev/prod values (each app has one)
+├── platform/             # What the platform team owns
+│   ├── app-config/       # Chart that turns an app's config.yaml into ArgoCD config
+│   └── appsets/          # mgmt's app-config ApplicationSet
 ├── infrastructure/       # Terraform IaC + deploy-clusters.sh
 │   ├── dev/              # Dev cluster
 │   ├── prod/             # Prod cluster

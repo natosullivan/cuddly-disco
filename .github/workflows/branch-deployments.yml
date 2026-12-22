@@ -7,7 +7,7 @@ name: Branch Deployments
 #
 # One identifier is used for everything: <branch> from
 # infrastructure/sanitize-branch-name.sh, which must match the ArgoCD
-# expression in k8s/platform/app-config. Image tag: <branch>-<first 8 of SHA>.
+# expression in platform/app-config. Image tag: <branch>-<first 8 of SHA>.
 
 on:
   pull_request:

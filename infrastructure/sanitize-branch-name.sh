@@ -3,7 +3,7 @@
 # The same value is used for the instance name (<app>-<branch>), the X-Version
 # header, version.name and the image tag prefix (<branch>-<sha>).
 #
-# MUST match the ArgoCD expression in k8s/platform/app-config/templates/_helpers.tpl
+# MUST match the ArgoCD expression in platform/app-config/templates/_helpers.tpl
 # (app-config.branchSlug). test-sanitize-branch-name.sh checks both agree.
 #
 # Rule:

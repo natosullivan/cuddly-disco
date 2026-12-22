@@ -23,10 +23,10 @@ On pull requests, the `changes` job (`.github/scripts/detect-changes.sh`) compar
 
 | Area changed | Jobs that run |
 |---|---|
-| `apps/frontend/**` | `frontend-tests`, `build-containers`, `container-tests` |
-| `apps/backend/**` | `backend-tests`, `build-containers`, `container-tests` |
+| `apps/frontend/**` (except `chart/` and `config.yaml`) | `frontend-tests`, `build-containers`, `container-tests` |
+| `apps/backend/**` (except `chart/` and `config.yaml`) | `backend-tests`, `build-containers`, `container-tests` |
 | `infrastructure/**` | `terraform-checks`: `terraform fmt -check`, `terraform validate` for dev/prod/mgmt/localdev, `bash -n` on scripts |
-| `k8s/**` | `helm-checks`: ApplicationSet YAML parse, `helm lint` of each app chart with dev and prod values, `helm lint` + render of `app-config` for every `config.yaml` |
+| `platform/**`, `apps/*/chart/**`, `apps/*/config.yaml` | `helm-checks`: ApplicationSet YAML parse, `helm lint` of each app chart with dev and prod values, `helm lint` + render of `app-config` for every `config.yaml` |
 | `sanitize-branch-name.sh`, its test, or `app-config/templates/_helpers.tpl` | `branch-naming-test`: the CI script and the ArgoCD expression must give the same branch name |
 | `.github/workflows/ci.yml` | everything |
 
@@ -110,8 +110,8 @@ The `publish-images` job publishes to GitHub Container Registry:
 The `update-helm-charts` job automatically updates Helm chart version tags in Git:
 - **Runs Only If:** Images were successfully published to registry
 - **Process:**
-  1. Uses `sed` to update `k8s/frontend/values.yaml` → `image.tag` with new version
-  2. Uses `sed` to update `k8s/backend/values.yaml` → `image.tag` with new version
+  1. Uses `sed` to update `apps/frontend/chart/values-dev.yaml` → `image.tag` with new version
+  2. Uses `sed` to update `apps/backend/chart/values-dev.yaml` → `image.tag` with new version
   3. Commits changes with message: `chore: Update Helm chart versions to VERSION [skip ci]`
   4. Pushes commit to main branch
 - **Bot Token:** Uses `BOT_GITHUB_TOKEN` secret (PAT) instead of `GITHUB_TOKEN`
@@ -146,9 +146,9 @@ This architecture ensures:
 `.github/workflows/branch-deployments.yml` runs on PRs against `main` (not forks):
 
 1. **Detect:** works out the branch identifier (`infrastructure/sanitize-branch-name.sh`)
-   and which apps the PR changes: an app is changed if the PR touches its
-   `branchDeployments.source` folder or its chart folder (where its
-   `k8s/team-apps/<app>/config.yaml` sits). See `.github/scripts/detect-branch-apps.py`.
+   and which apps the PR changes: an app is changed if the PR touches anything in
+   its folder, `apps/<app>/` (code, `chart/` or `config.yaml`). See
+   `.github/scripts/detect-branch-apps.py`.
 2. **Build:** builds and pushes `ghcr.io/<repo>/<app>:<branch>-<first 8 of SHA>` for each changed app.
 3. **Label:** adds `branch-<app>` to the PR, after the images exist.
 

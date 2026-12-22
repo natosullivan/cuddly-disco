@@ -1,0 +1,10 @@
+# Platform files (not part of the image)
+chart
+config.yaml
+
+# Python
+__pycache__
+*.py[cod]
+.pytest_cache
+.venv
+venv

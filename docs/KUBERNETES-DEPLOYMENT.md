@@ -115,8 +115,9 @@ helm install myapp path/to/chart
 
 ## Kubernetes Manifests
 
-App Helm charts live in `k8s/team-apps/<app>/`, each registered with a `config.yaml`.
-The ArgoCD config that deploys them is generated from `k8s/platform/app-config`.
+Each app's Helm chart lives in `apps/<app>/chart/`, next to its code, and the app is
+registered with `apps/<app>/config.yaml`. The ArgoCD config that deploys them is
+generated from `platform/app-config`.
 See **[Platform: App Deployment and Branch Deployments](./PLATFORM-APPS.md)** for how apps are
 registered, named and deployed, including single-cluster mode (`deploy-clusters.sh --mode single`).
 
@@ -363,7 +364,7 @@ kubectl get applicationset app-config -n argocd -o yaml
 kubectl logs -n argocd -l app.kubernetes.io/name=argocd-applicationset-controller
 
 # Verify Git directory exists
-ls k8s/team-apps/
+ls apps/*/config.yaml
 ```
 
 **Cluster Not Registered:**

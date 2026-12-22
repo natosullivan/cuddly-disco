@@ -280,13 +280,13 @@ jobs:
 
       - name: Check mgmt ApplicationSets parse
         run: |
-          for f in k8s/argocd-appsets/*.yaml; do
+          for f in platform/appsets/*.yaml; do
             yq e '.' "$f" > /dev/null || { echo "Invalid YAML: $f"; exit 1; }
           done
 
       - name: Lint app charts with each environment's values
         run: |
-          for chart in k8s/team-apps/*/; do
+          for chart in apps/*/chart/; do
             [ -f "$chart/Chart.yaml" ] || continue
             for env in dev prod; do
               echo "::group::$chart ($env)"
@@ -297,11 +297,11 @@ jobs:
 
       - name: Lint and render app-config for every registered app
         run: |
-          helm lint k8s/platform/app-config
-          for config in k8s/team-apps/*/config.yaml; do
+          helm lint platform/app-config
+          for config in apps/*/config.yaml; do
             for env in dev prod; do
               echo "::group::$config ($env)"
-              helm template k8s/platform/app-config -f "$config" --set environment="$env" > /dev/null
+              helm template platform/app-config -f "$config" --set environment="$env" > /dev/null
               echo "::endgroup::"
             done
           done
@@ -463,11 +463,11 @@ jobs:
         env:
           VERSION: ${{ needs.semantic-release.outputs.version }}
         run: |
-          # Update frontend values-dev.yaml in team-apps
-          sed -i 's/tag: "[^"]*"/tag: "'"${VERSION}"'"/' k8s/team-apps/frontend/values-dev.yaml
+          # Update frontend chart values-dev.yaml
+          sed -i 's/tag: "[^"]*"/tag: "'"${VERSION}"'"/' apps/frontend/chart/values-dev.yaml
 
-          # Update backend values-dev.yaml in team-apps
-          sed -i 's/tag: "[^"]*"/tag: "'"${VERSION}"'"/' k8s/team-apps/backend/values-dev.yaml
+          # Update backend chart values-dev.yaml
+          sed -i 's/tag: "[^"]*"/tag: "'"${VERSION}"'"/' apps/backend/chart/values-dev.yaml
 
           echo "✅ Updated dev Helm charts to version ${VERSION}"
 
@@ -478,7 +478,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git add k8s/team-apps/frontend/values-dev.yaml k8s/team-apps/backend/values-dev.yaml
+          git add apps/frontend/chart/values-dev.yaml apps/backend/chart/values-dev.yaml
 
           # Check if there are changes to commit
           if git diff --staged --quiet; then
@@ -524,11 +524,11 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          # Update frontend values-prod.yaml in team-apps
-          sed -i 's/tag: "[^"]*"/tag: "'"${VERSION}"'"/' k8s/team-apps/frontend/values-prod.yaml
+          # Update frontend chart values-prod.yaml
+          sed -i 's/tag: "[^"]*"/tag: "'"${VERSION}"'"/' apps/frontend/chart/values-prod.yaml
 
-          # Update backend values-prod.yaml in team-apps
-          sed -i 's/tag: "[^"]*"/tag: "'"${VERSION}"'"/' k8s/team-apps/backend/values-prod.yaml
+          # Update backend chart values-prod.yaml
+          sed -i 's/tag: "[^"]*"/tag: "'"${VERSION}"'"/' apps/backend/chart/values-prod.yaml
 
           echo "✅ Updated prod Helm charts to version ${VERSION}"
 
@@ -539,7 +539,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          git add k8s/team-apps/frontend/values-prod.yaml k8s/team-apps/backend/values-prod.yaml
+          git add apps/frontend/chart/values-prod.yaml apps/backend/chart/values-prod.yaml
 
           # Check if there are changes to commit
           if git diff --staged --quiet; then

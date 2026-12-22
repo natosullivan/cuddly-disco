@@ -41,7 +41,7 @@ case "$MODE" in
 esac
 
 # Apps that can have branch deployments: every registered app
-APPS=$(sed -n 's/^name:[[:space:]]*//p' "$REPO_ROOT"/k8s/team-apps/*/config.yaml | tr -d '"'"'")
+APPS=$(sed -n 's/^name:[[:space:]]*//p' "$REPO_ROOT"/apps/*/config.yaml | tr -d '"'"'")
 
 if [ -z "${VERSIONS_DIR:-}" ]; then
   if [ "$(gh api "users/$OWNER" --jq .type)" = "Organization" ]; then

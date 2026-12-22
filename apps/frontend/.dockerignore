@@ -41,3 +41,7 @@ next-env.d.ts
 .vscode
 .idea
 
+
+# Platform files (not part of the image)
+chart
+config.yaml

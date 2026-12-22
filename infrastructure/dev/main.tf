@@ -33,7 +33,7 @@ module "istio" {
 }
 
 # Token for the branch deployments ApplicationSets (PR generator) that mgmt
-# renders into this cluster's ArgoCD. Name/key match k8s/platform/app-config.
+# renders into this cluster's ArgoCD. Name/key match platform/app-config.
 resource "kubernetes_secret" "github_token" {
   count = var.github_token != "" ? 1 : 0
 

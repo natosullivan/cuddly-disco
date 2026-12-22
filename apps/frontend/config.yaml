@@ -1,13 +1,12 @@
 # App registration. This is the only file the platform needs from an app team
-# (alongside the Helm chart in this folder). The mgmt cluster reads it and puts
+# (alongside the Helm chart in chart/). The mgmt cluster reads it and puts
 # the right ArgoCD config onto each cluster listed in "environments".
-name: frontend
+name: frontend                 # must match the folder name (apps/<name>/)
 namespace: frontend
 environments: [dev, prod]
 
 # Dev only: deploy a version of the app for each PR that changes it.
 # Access a branch deployment with the header "X-Version: <branch>".
-# A PR that changes the app's code (source) or this chart gets one.
+# A PR that changes anything in this app's folder gets one.
 branchDeployments:
   enabled: true
-  source: apps/frontend  # App code, also the docker build context

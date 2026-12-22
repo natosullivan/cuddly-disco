@@ -128,8 +128,8 @@ Environment variables are injected via ConfigMap at container startup:
 **Implementation:**
 - `app/page.tsx` - Reads `process.env.LOCATION` and `process.env.BACKEND_URL`
 - `next.config.mjs` - Configures Next.js environment variable handling
-- `k8s/team-apps/frontend/templates/configmap.yaml` - Kubernetes ConfigMap with env vars
-- `k8s/team-apps/frontend/templates/deployment.yaml` - Injects ConfigMap into pod environment
+- `apps/frontend/chart/templates/configmap.yaml` - Kubernetes ConfigMap with env vars
+- `apps/frontend/chart/templates/deployment.yaml` - Injects ConfigMap into pod environment
 
 ### Key Design Patterns
 - **Frontend Resilience:**

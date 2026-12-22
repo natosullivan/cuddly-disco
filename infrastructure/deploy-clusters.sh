@@ -312,17 +312,17 @@ wait_for_argocd_sync() {
     return 1
 }
 
-# Render k8s/platform/app-config for every registered app and environment.
+# Render platform/app-config for every registered app and environment.
 # Output is the ArgoCD config (Applications/ApplicationSets) for that cluster.
 # Usage: render_app_config <environment>
 render_app_config() {
     local environment=$1
     local config
-    for config in "$SCRIPT_DIR"/../k8s/team-apps/*/config.yaml; do
+    for config in "$SCRIPT_DIR"/../apps/*/config.yaml; do
         local app
         app=$(basename "$(dirname "$config")")
         echo "---"
-        helm template "${app}-${environment}" "$SCRIPT_DIR/../k8s/platform/app-config" \
+        helm template "${app}-${environment}" "$SCRIPT_DIR/../platform/app-config" \
             -f "$config" \
             --set environment="$environment" \
             --set gitRevision="$GIT_REVISION"
@@ -388,7 +388,7 @@ deploy_apps_multi_mode() {
 
     print_msg "$CYAN" "→ Deploying app-config ApplicationSet (revision: $GIT_REVISION)..."
     sed "s#revision: HEAD#revision: ${GIT_REVISION}#; s#targetRevision: HEAD#targetRevision: ${GIT_REVISION}#; s#value: HEAD#value: ${GIT_REVISION}#" \
-        "$SCRIPT_DIR/../k8s/argocd-appsets/app-config.yaml" | kubectl apply -f -
+        "$SCRIPT_DIR/../platform/appsets/app-config.yaml" | kubectl apply -f -
 
     print_msg "$CYAN" "→ Waiting for ApplicationSet to generate applications..."
     sleep 10

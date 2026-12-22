@@ -13,11 +13,11 @@ Two layers of ArgoCD, each with one job:
 
 ```
 mgmt ArgoCD
-  └─ ApplicationSet "app-config"       (k8s/argocd-appsets/app-config.yaml)
-       reads k8s/team-apps/*/config.yaml × [dev, prod]
+  └─ ApplicationSet "app-config"       (platform/appsets/app-config.yaml)
+       reads apps/*/config.yaml × [dev, prod]
        ├─ frontend-dev   → dev       ns argocd ─┐
        ├─ frontend-prod  → prod      ns argocd  │ each renders the shared chart
-       ├─ backend-dev    → dev       ns argocd  │ k8s/platform/app-config
+       ├─ backend-dev    → dev       ns argocd  │ platform/app-config
        └─ backend-prod   → prod      ns argocd ─┘
                     │
    dev ArgoCD                                  prod ArgoCD
@@ -36,24 +36,25 @@ and fixes still reach prod. Deleting the mgmt cluster doesn't touch dev or prod.
 
 ## Registering an App
 
-An app needs two things in `k8s/team-apps/<app>/`:
+Everything about an app lives in its folder, `apps/<app>/`. Next to the code and
+Dockerfile, the platform needs two things:
 
-1. A Helm chart (`Chart.yaml`, `templates/`, `values.yaml`, `values-<env>.yaml`)
+1. A Helm chart in `chart/` (`Chart.yaml`, `templates/`, `values.yaml`, `values-<env>.yaml`)
 2. `config.yaml`, the app's registration:
 
 ```yaml
-name: frontend                 # also the main instance name in every cluster
+name: frontend                 # must match the folder; also the main instance name
 namespace: frontend
 environments: [dev, prod]      # clusters the app runs on
 
 branchDeployments:             # dev only
   enabled: true
-  source: apps/frontend        # app code, also the docker build context
 ```
 
-A PR gets a branch deployment of the app when it changes either the app's code
-(`source`) or its chart (the folder `config.yaml` is in). The platform works out
-the chart folder itself, so the app only names where its code lives.
+A PR gets a branch deployment of the app when it changes anything in the app's
+folder. The folder is also the docker build context (`.dockerignore` keeps `chart/`
+and `config.yaml` out of the image). A PR that only changes `chart/` or `config.yaml`
+skips the app's code tests.
 
 Push it and mgmt picks it up. No ArgoCD resources to write.
 
@@ -84,7 +85,7 @@ stripped, runs of other characters replaced with `-`, trimmed, max 40 characters
 
 It's computed in two places that must agree:
 - CI: `infrastructure/sanitize-branch-name.sh`
-- ArgoCD: `app-config.branchSlug` in `k8s/platform/app-config/templates/_helpers.tpl`
+- ArgoCD: `app-config.branchSlug` in `platform/app-config/templates/_helpers.tpl`
 
 `infrastructure/test-sanitize-branch-name.sh` checks they give the same result.
 
@@ -94,7 +95,7 @@ Nothing is committed to git for a branch deployment.
 
 1. Open a PR against `main`.
 2. `.github/workflows/branch-deployments.yml` works out which apps the PR changes
-   (any app whose `source` folder or chart folder it touches), builds `ghcr.io/<repo>/<app>:<branch>-<sha8>`
+   (any app whose folder it touches), builds `ghcr.io/<repo>/<app>:<branch>-<sha8>`
    for each, then adds the `branch-<app>` label. Labelling happens after the push, so
    ArgoCD never deploys a tag that doesn't exist yet.
 3. dev's `<app>-branches` ApplicationSet (ArgoCD PR generator) polls GitHub every
@@ -176,8 +177,8 @@ It stops mgmt for a few minutes, then starts it again and checks nothing was rec
 Preview what a cluster gets for an app:
 
 ```bash
-helm template frontend-dev k8s/platform/app-config \
-  -f k8s/team-apps/frontend/config.yaml --set environment=dev
+helm template frontend-dev platform/app-config \
+  -f apps/frontend/config.yaml --set environment=dev
 ```
 
 Check:
