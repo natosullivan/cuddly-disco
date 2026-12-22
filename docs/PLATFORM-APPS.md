@@ -48,11 +48,12 @@ environments: [dev, prod]      # clusters the app runs on
 
 branchDeployments:             # dev only
   enabled: true
-  paths:                       # PRs touching these get the branch-frontend label
-  - apps/frontend/**
-  - k8s/team-apps/frontend/**
-  buildContext: apps/frontend  # docker build context for branch images
+  source: apps/frontend        # app code, also the docker build context
 ```
+
+A PR gets a branch deployment of the app when it changes either the app's code
+(`source`) or its chart (the folder `config.yaml` is in). The platform works out
+the chart folder itself, so the app only names where its code lives.
 
 Push it and mgmt picks it up. No ArgoCD resources to write.
 
@@ -93,7 +94,7 @@ Nothing is committed to git for a branch deployment.
 
 1. Open a PR against `main`.
 2. `.github/workflows/branch-deployments.yml` works out which apps the PR changes
-   (from each `config.yaml`'s `paths`), builds `ghcr.io/<repo>/<app>:<branch>-<sha8>`
+   (any app whose `source` folder or chart folder it touches), builds `ghcr.io/<repo>/<app>:<branch>-<sha8>`
    for each, then adds the `branch-<app>` label. Labelling happens after the push, so
    ArgoCD never deploys a tag that doesn't exist yet.
 3. dev's `<app>-branches` ApplicationSet (ArgoCD PR generator) polls GitHub every
