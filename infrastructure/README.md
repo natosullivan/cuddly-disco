@@ -71,20 +71,24 @@ infrastructure/
 │   ├── provider.tf              # ArgoCD provider
 │   ├── variables.tf
 │   └── terraform.tfvars
+├── localdev/                    # Local cluster without ArgoCD
 ├── modules/                     # Reusable Terraform modules
 │   ├── k8s/                     # Cluster module (k3d default, or Kind)
 │   ├── argocd/                  # ArgoCD installation module
 │   └── istio/                   # Istio + Gateway API module
+├── benchmarks/                  # Cluster footprint results (measure-footprint.sh)
 └── smoke-tests/                 # Smoke test framework
     ├── run-smoke-tests.sh       # Test runner
     ├── lib/                     # Helper libraries
     │   ├── assertions.sh        # Test assertions
     │   └── k8s-helpers.sh       # Kubernetes utilities
-    └── tests/                   # Test scripts
-        ├── 01-cluster-health.sh
-        ├── 02-argocd-health.sh
-        ├── 03-istio-health.sh
-        └── 04-app-deployment.sh
+    ├── tests/                   # Test scripts
+    │   ├── 01-cluster-health.sh
+    │   ├── 02-argocd-health.sh
+    │   ├── 03-istio-health.sh
+    │   └── 04-app-deployment.sh
+    └── resilience/
+        └── mgmt-down.sh         # Stops mgmt, checks dev/prod keep deploying
 ```
 
 ## Deployment Tool Options
@@ -96,6 +100,8 @@ infrastructure/
 | `--clusters <list>` | Deploy specific clusters (comma-separated) | `--clusters dev,prod` |
 | `--exclude <list>` | Exclude clusters from deployment | `--exclude mgmt` |
 | `--mode <mode>` | ArgoCD mode: `multi` or `single` | `--mode single` |
+| `--git-revision <rev>` | Git revision the ArgoCD config tracks (default: HEAD) | `--git-revision feature/x` |
+| `--provider <name>` | Cluster provider: `k3d` (default) or `kind` | `--provider kind` |
 | `--skip-apps` | Skip application deployment | `--skip-apps` |
 | `--infra-only` | Same as --skip-apps | `--infra-only` |
 | `--help`, `-h` | Show help message | `--help` |
@@ -103,15 +109,13 @@ infrastructure/
 ### Deployment Modes
 
 **Multi-Cluster Mode (Default):**
-- Management cluster (mgmt) deploys apps to dev and prod
-- Uses ApplicationSet pattern
-- GitOps hub-spoke architecture
-- Best for production environments
+- mgmt's ArgoCD puts each app's ArgoCD config onto dev and prod
+- Each cluster's own ArgoCD deploys the apps, so clusters keep syncing from git if mgmt is down
+- See [docs/PLATFORM-APPS.md](../docs/PLATFORM-APPS.md)
 
 **Single-Cluster Mode:**
-- Apps deployed directly to each cluster's ArgoCD
-- Each cluster is independent
-- Simpler setup for development
+- The same config is rendered locally and applied to each cluster's ArgoCD
+- No mgmt cluster needed; also the fallback if mgmt is unavailable
 
 ## Smoke Tests
 

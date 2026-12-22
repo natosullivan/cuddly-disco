@@ -1,4 +1,4 @@
-# Development environment configuration for Kind cluster
+# Production environment configuration
 cluster_name       = "kind-prod"
 kubernetes_version = "v1.37.0"
 num_worker_nodes   = 0

@@ -37,13 +37,16 @@ A simple two-tier application that displays encouraging messages. The frontend s
 │       ├── vitest.config.ts
 │       └── Dockerfile
 ├── k8s/                  # Kubernetes manifests
-│   ├── frontend/         # Frontend Helm chart
-│   ├── backend/          # Backend Helm chart
-│   └── argocd-apps/      # ArgoCD applications
-├── infrastructure/       # Terraform IaC
-│   ├── dev/              # Dev environment
-│   ├── prod/             # Prod environment
-│   └── modules/          # Terraform modules
+│   ├── argocd-appsets/   # mgmt's app-config ApplicationSet
+│   ├── platform/         # app-config chart (ArgoCD config each cluster gets)
+│   └── team-apps/        # App Helm charts + config.yaml registrations
+├── infrastructure/       # Terraform IaC + deploy-clusters.sh
+│   ├── dev/              # Dev cluster
+│   ├── prod/             # Prod cluster
+│   ├── mgmt/             # Management cluster (platform ArgoCD)
+│   ├── localdev/         # Local cluster without ArgoCD
+│   ├── modules/          # Terraform modules
+│   └── smoke-tests/      # Smoke + resilience tests
 └── README.md
 ```
 

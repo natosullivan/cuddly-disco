@@ -41,8 +41,3 @@ next-env.d.ts
 .vscode
 .idea
 
-# Old Vite files (no longer needed)
-src
-tests
-vite.config.ts
-index.html
