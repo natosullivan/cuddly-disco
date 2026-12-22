@@ -2,7 +2,7 @@
 
 # Image tag for prod
 image:
-  tag: "v1.2.1"
+  tag: "v1.4.0"
 
 # Replicas for prod
 replicaCount: 1
