@@ -2,7 +2,7 @@
 
 # Image tag for dev (updated by CI on each release)
 image:
-  tag: "v1.3.0"
+  tag: "v1.4.0"
 
 # Fewer replicas for dev
 replicaCount: 1
