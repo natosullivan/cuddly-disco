@@ -6,7 +6,7 @@ module "k8s" {
   kubernetes_version = var.kubernetes_version
   num_worker_nodes   = var.num_worker_nodes
 
-  # Expose ArgoCD UI (30080) and Gateway API (30001 → host 3000)
+  # Expose ArgoCD UI (30080 → host 30081) and Gateway API (30001 → host 3001); see terraform.tfvars
   extra_port_mappings = var.extra_port_mappings
 }
 
