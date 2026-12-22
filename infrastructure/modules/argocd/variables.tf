@@ -17,7 +17,7 @@ variable "chart_version" {
 }
 
 variable "server_service_type" {
-  description = "Service type for ArgoCD server (NodePort for Kind)"
+  description = "Service type for ArgoCD server (NodePort for local clusters)"
   type        = string
   default     = "NodePort"
 }

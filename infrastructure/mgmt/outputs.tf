@@ -4,7 +4,7 @@ output "kubeconfig_path" {
 }
 
 output "cluster_name" {
-  description = "Name of the Kind cluster"
+  description = "Cluster name (also its kubeconfig context)"
   value       = module.k8s.cluster_name
 }
 

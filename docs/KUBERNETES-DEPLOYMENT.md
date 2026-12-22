@@ -20,18 +20,15 @@ This document describes how to deploy cuddly-disco to Kubernetes using ArgoCD fo
 ### Terraform Modules (`infrastructure/modules/`)
 
 **k8s Module:**
-- Creates local clusters with **k3d** (k3s in Docker, default) or **Kind**
-  - Select with `cluster_provider` (`TF_VAR_cluster_provider`) or `deploy-clusters.sh --provider kind|k3d`
-  - k3d: k3s `v1.37.3-k3s1`, single-process control plane (SQLite instead of etcd);
+- Creates local clusters with **k3d** (k3s in Docker)
+  - k3s `v1.37.3-k3s1`, single-process control plane (SQLite instead of etcd);
     traefik, servicelb and the bundled Gateway API CRDs are disabled so Istio owns ingress.
-    Measured ~22% less memory and ~35% less CPU than Kind for the full 3-cluster lab
-    (see `infrastructure/benchmarks/`)
-  - Kind: `kindest/node:v1.37.0`, kubeadm control plane (closest to upstream/managed clusters)
-  - k3d clusters share the `cuddly-lab` Docker network so the mgmt ArgoCD reaches dev/prod by container name
-- Host access is identical for both providers (same host ports, hostnames, kubeconfig paths
-  and context names: `dev`, `prod`, `mgmt`, `localdev`)
-- Configurable node count, Kubernetes version, port mappings
-- Auto-generates kubeconfig at `~/.kube/kind-{cluster-name}`
+    Measured ~22% less memory and ~35% less CPU than the earlier Kind setup for the full
+    3-cluster lab (see `infrastructure/benchmarks/`)
+  - Clusters share the `cuddly-lab` Docker network so the mgmt ArgoCD reaches dev/prod by container name
+- Cluster names, kubeconfig contexts and ArgoCD cluster names are `dev`, `prod`, `mgmt`, `localdev`
+- Configurable node count, port mappings
+- Auto-generates kubeconfig at `~/.kube/cuddly-disco-{cluster-name}`
 - Default port mappings: 30080 (ArgoCD UI), 30001 (Gateway API → host 3000)
 
 **argocd Module:**
@@ -107,7 +104,7 @@ terraform plan
 terraform apply
 
 # Configure kubectl for localdev
-export KUBECONFIG=~/.kube/kind-kind-localdev
+export KUBECONFIG=~/.kube/cuddly-disco-localdev
 
 # Deploy directly with kubectl or helm
 kubectl apply -f your-manifest.yaml
@@ -130,9 +127,9 @@ registered, named and deployed, including single-cluster mode (`deploy-clusters.
 A management cluster puts each app's ArgoCD config onto dev and prod, and each cluster's own ArgoCD
 deploys the apps. Full details: **[PLATFORM-APPS.md](./PLATFORM-APPS.md)**.
 
-- **Management (`kind-mgmt`):** ArgoCD with the `app-config` ApplicationSet; registers dev/prod via Terraform. UI: http://localhost:30082
-- **Dev (`kind-dev`):** main instance of each app plus branch deployments. Gateway: `dev.cuddly-disco.ai.localhost:3000`
-- **Prod (`kind-prod`):** main instance of each app only. Gateway: `cuddly-disco.ai.localhost:3001`
+- **Management (`mgmt`):** ArgoCD with the `app-config` ApplicationSet; registers dev/prod via Terraform. UI: http://localhost:30082
+- **Dev (`dev`):** main instance of each app plus branch deployments. Gateway: `dev.cuddly-disco.ai.localhost:3000`
+- **Prod (`prod`):** main instance of each app only. Gateway: `cuddly-disco.ai.localhost:3001`
 
 ### Cluster Registration
 
@@ -190,7 +187,7 @@ resource "argocd_cluster" "dev" {
 ```
 
 **Key Points:**
-- **Internal Endpoints**: Uses Docker network hostnames (`https://kind-dev-control-plane:6443`) instead of localhost addresses, allowing ArgoCD pods to reach target clusters
+- **Internal Endpoints**: Uses Docker network hostnames (`https://k3d-dev-server-0:6443`) instead of localhost addresses, allowing ArgoCD pods to reach target clusters
 - **Port Forwarding**: Provider uses `port_forward_with_namespace` to connect to ArgoCD API running in the cluster
 - **Automatic Authentication**: Provider authenticates using admin credentials from Kubernetes secret
 - **Proper Secret Format**: Provider creates cluster secrets in the correct ArgoCD format automatically
@@ -216,14 +213,14 @@ output "cluster_endpoint_internal" {
 cd infrastructure/dev && terraform apply
 cd ../prod && terraform apply
 cd ../mgmt && terraform init -upgrade  # Install ArgoCD provider
-cd ../mgmt && KUBECONFIG=~/.kube/kind-kind-mgmt terraform apply
+cd ../mgmt && KUBECONFIG=~/.kube/cuddly-disco-mgmt terraform apply
 
 # 2. Verify cluster registration
-export KUBECONFIG=~/.kube/kind-kind-mgmt
+export KUBECONFIG=~/.kube/cuddly-disco-mgmt
 kubectl get secrets -n argocd -l argocd.argoproj.io/secret-type=cluster
 # Expected output:
-# cluster-kind-dev-control-plane-...
-# cluster-kind-prod-control-plane-...
+# cluster-k3d-dev-server-0-...
+# cluster-k3d-prod-server-0-...
 
 # 3. View registered clusters in ArgoCD UI
 open http://localhost:30082
@@ -357,7 +354,7 @@ kubectl exec -it -n cuddly-disco-frontend <frontend-pod> -- sh
 **ApplicationSet Not Generating Applications:**
 
 ```bash
-export KUBECONFIG=~/.kube/kind-kind-mgmt
+export KUBECONFIG=~/.kube/cuddly-disco-mgmt
 
 # Check ApplicationSet status
 kubectl get applicationset app-config -n argocd -o yaml
@@ -401,7 +398,7 @@ kubectl patch application team-a-dev -n argocd \
 
 ```bash
 # Check Gateway on target cluster
-export KUBECONFIG=~/.kube/kind-kind-dev
+export KUBECONFIG=~/.kube/cuddly-disco-dev
 kubectl get gateway -n istio-system cuddly-disco-gateway
 kubectl get httproute -n team-a
 

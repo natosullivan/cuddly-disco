@@ -1,13 +1,13 @@
 # Development Kubernetes Cluster
 
-Terraform configuration for the local dev cluster (k3d by default, or kind), with ArgoCD and Istio.
+Terraform configuration for the local dev cluster (k3d), with ArgoCD and Istio.
 You'll usually create it with `../deploy-clusters.sh` rather than by hand. Dev runs the main
 instance of each app plus branch deployments: see [docs/PLATFORM-APPS.md](../../docs/PLATFORM-APPS.md).
 
 ## Configuration
 
-- **Cluster Name:** `kind-dev`
-- **Kubernetes Version:** v1.37.0
+- **Cluster Name:** `dev`
+- **Kubernetes Version:** v1.37 (`rancher/k3s:v1.37.3-k3s1`)
 - **Worker Nodes:** 0 (control-plane only)
 - **ArgoCD UI:** http://localhost:30080
 - **Frontend:** http://dev.cuddly-disco.ai.localhost:3000 (Istio Gateway, NodePort 30001)
@@ -40,10 +40,10 @@ terraform apply
 
 ### Access the cluster
 
-After applying, the kubeconfig will be written to `~/.kube/kind-kind-dev`:
+After applying, the kubeconfig will be written to `~/.kube/cuddly-disco-dev`:
 
 ```bash
-export KUBECONFIG=~/.kube/kind-kind-dev
+export KUBECONFIG=~/.kube/cuddly-disco-dev
 kubectl get nodes
 ```
 

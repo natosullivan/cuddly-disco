@@ -4,7 +4,7 @@ Fast, essential infrastructure smoke tests for validating Kubernetes cluster hea
 
 ## Overview
 
-These smoke tests verify that your local Kind clusters are properly configured and core components are healthy. They are designed for **local development validation** and execute in under 2 minutes per cluster.
+These smoke tests verify that your local k3d clusters are properly configured and core components are healthy. They are designed for **local development validation** and execute in under 2 minutes per cluster.
 
 ### What Gets Tested
 
@@ -31,10 +31,10 @@ These smoke tests verify that your local Kind clusters are properly configured a
 ## Prerequisites
 
 - `kubectl` installed and configured
-- One or more Kind clusters provisioned via Terraform:
-  - `kind-dev` (port 30080)
-  - `kind-prod` (port 30081)
-  - `kind-mgmt` (port 30082)
+- One or more k3d clusters provisioned via Terraform:
+  - `dev` (port 30080)
+  - `prod` (port 30081)
+  - `mgmt` (port 30082)
 
 ## Usage
 
@@ -42,13 +42,13 @@ These smoke tests verify that your local Kind clusters are properly configured a
 
 ```bash
 # Test dev cluster
-./infrastructure/smoke-tests/run-smoke-tests.sh kind-dev
+./infrastructure/smoke-tests/run-smoke-tests.sh dev
 
 # Test prod cluster
-./infrastructure/smoke-tests/run-smoke-tests.sh kind-prod
+./infrastructure/smoke-tests/run-smoke-tests.sh prod
 
 # Test mgmt cluster
-./infrastructure/smoke-tests/run-smoke-tests.sh kind-mgmt
+./infrastructure/smoke-tests/run-smoke-tests.sh mgmt
 ```
 
 ### Test All Clusters
@@ -66,7 +66,7 @@ terraform apply
 
 # 2. Run smoke tests to verify
 cd ../..
-./infrastructure/smoke-tests/run-smoke-tests.sh kind-dev
+./infrastructure/smoke-tests/run-smoke-tests.sh dev
 
 # 3. If tests pass, cluster is ready for use
 ```
@@ -104,7 +104,7 @@ Tests provide clear pass/fail indicators:
 ```
 ==========================================
 Test 01: Cluster Health Check
-Cluster: kind-dev
+Cluster: dev
 ==========================================
 
 Testing kubectl connectivity...
@@ -139,7 +139,7 @@ Failed: 0
 You can use this in scripts:
 
 ```bash
-if ./infrastructure/smoke-tests/run-smoke-tests.sh kind-dev; then
+if ./infrastructure/smoke-tests/run-smoke-tests.sh dev; then
     echo "Cluster is healthy, proceeding with deployment"
 else
     echo "Cluster health check failed"
@@ -153,9 +153,9 @@ The test runner knows about these clusters:
 
 | Cluster | ArgoCD Port | Has Istio | Purpose |
 |---------|-------------|-----------|---------|
-| kind-dev | 30080 | Yes | Local development |
-| kind-prod | 30081 | Yes | Production-like testing |
-| kind-mgmt | 30082 | No | Management cluster (ArgoCD only) |
+| dev | 30080 | Yes | Local development |
+| prod | 30081 | Yes | Production-like testing |
+| mgmt | 30082 | No | Management cluster (ArgoCD only) |
 
 ## Test Architecture
 
@@ -200,7 +200,7 @@ Make sure your cluster is provisioned and kubectl context exists:
 kubectl config get-contexts
 ```
 
-You should see contexts like `kind-kind-dev`, `kind-kind-prod`, etc.
+Each cluster's kubeconfig is `~/.kube/cuddly-disco-<cluster>`, with the context named `dev`, `prod` or `mgmt`.
 
 ### ArgoCD UI not accessible
 

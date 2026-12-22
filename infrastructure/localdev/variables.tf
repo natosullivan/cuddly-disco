@@ -1,13 +1,7 @@
 variable "cluster_name" {
-  description = "Name of the Kind cluster"
+  description = "Cluster name (also its kubeconfig context and ArgoCD cluster name)"
   type        = string
-  default     = "kind-localdev"
-}
-
-variable "kubernetes_version" {
-  description = "Kubernetes version for the cluster nodes"
-  type        = string
-  default     = "v1.37.0"
+  default     = "localdev"
 }
 
 variable "num_worker_nodes" {
@@ -36,10 +30,4 @@ variable "gateway_hostname" {
   description = "Hostname for the Istio Gateway"
   type        = string
   default     = "localdev.cuddly-disco.ai.localhost"
-}
-
-variable "cluster_provider" {
-  description = "Cluster provider: kind or k3d (set TF_VAR_cluster_provider or use deploy-clusters.sh --provider)"
-  type        = string
-  default     = "k3d"
 }

@@ -1,11 +1,11 @@
 # Management Cluster Environment
 
-This directory contains the Terraform configuration for the management Kind cluster with ArgoCD.
+This directory contains the Terraform configuration for the management k3d cluster with ArgoCD.
 
 ## Configuration
 
-- **Cluster Name:** `kind-mgmt`
-- **Kubernetes Version:** v1.37.0
+- **Cluster Name:** `mgmt`
+- **Kubernetes Version:** v1.37 (`rancher/k3s:v1.37.3-k3s1`)
 - **Worker Nodes:** 0 (control-plane only)
 - **ArgoCD UI Port:** 30082 (mapped from NodePort 30080)
 
@@ -26,7 +26,7 @@ terraform init
 terraform apply
 
 # Configure kubectl
-export KUBECONFIG=~/.kube/kind-kind-mgmt
+export KUBECONFIG=~/.kube/cuddly-disco-mgmt
 
 # Verify cluster
 kubectl get nodes

@@ -3,9 +3,9 @@
 # Main smoke test runner for Kubernetes clusters
 # Usage: ./run-smoke-tests.sh [cluster-name|all]
 # Examples:
-#   ./run-smoke-tests.sh kind-dev
-#   ./run-smoke-tests.sh kind-prod
-#   ./run-smoke-tests.sh kind-mgmt
+#   ./run-smoke-tests.sh dev
+#   ./run-smoke-tests.sh prod
+#   ./run-smoke-tests.sh mgmt
 #   ./run-smoke-tests.sh all
 
 set -e
@@ -20,24 +20,24 @@ NC='\033[0m'
 
 # Cluster configurations
 declare -A CLUSTER_PORTS
-CLUSTER_PORTS["kind-dev"]="30080"
-CLUSTER_PORTS["kind-prod"]="30081"
-CLUSTER_PORTS["kind-mgmt"]="30082"
+CLUSTER_PORTS["dev"]="30080"
+CLUSTER_PORTS["prod"]="30081"
+CLUSTER_PORTS["mgmt"]="30082"
 
 declare -A CLUSTER_HAS_ISTIO
-CLUSTER_HAS_ISTIO["kind-dev"]="true"
-CLUSTER_HAS_ISTIO["kind-prod"]="true"
-CLUSTER_HAS_ISTIO["kind-mgmt"]="false"
+CLUSTER_HAS_ISTIO["dev"]="true"
+CLUSTER_HAS_ISTIO["prod"]="true"
+CLUSTER_HAS_ISTIO["mgmt"]="false"
 
 declare -A CLUSTER_GATEWAY_PORT
-CLUSTER_GATEWAY_PORT["kind-dev"]="3000"
-CLUSTER_GATEWAY_PORT["kind-prod"]="3001"
-CLUSTER_GATEWAY_PORT["kind-mgmt"]=""
+CLUSTER_GATEWAY_PORT["dev"]="3000"
+CLUSTER_GATEWAY_PORT["prod"]="3001"
+CLUSTER_GATEWAY_PORT["mgmt"]=""
 
 declare -A CLUSTER_HOSTNAME
-CLUSTER_HOSTNAME["kind-dev"]="dev.cuddly-disco.ai.localhost"
-CLUSTER_HOSTNAME["kind-prod"]="cuddly-disco.ai.localhost"
-CLUSTER_HOSTNAME["kind-mgmt"]=""
+CLUSTER_HOSTNAME["dev"]="dev.cuddly-disco.ai.localhost"
+CLUSTER_HOSTNAME["prod"]="cuddly-disco.ai.localhost"
+CLUSTER_HOSTNAME["mgmt"]=""
 
 # Application deployment mode (can be overridden via env var)
 DEPLOYMENT_MODE=${DEPLOYMENT_MODE:-"multi"}  # "multi" or "single"
@@ -47,13 +47,13 @@ print_usage() {
     echo "Usage: $0 [cluster-name|all]"
     echo ""
     echo "Cluster names:"
-    echo "  kind-dev   - Development cluster"
-    echo "  kind-prod  - Production cluster"
-    echo "  kind-mgmt  - Management cluster"
-    echo "  all        - Test all clusters"
+    echo "  dev   - Development cluster"
+    echo "  prod  - Production cluster"
+    echo "  mgmt  - Management cluster"
+    echo "  all   - Test all clusters"
     echo ""
     echo "Examples:"
-    echo "  $0 kind-dev"
+    echo "  $0 dev"
     echo "  $0 all"
 }
 
@@ -173,9 +173,9 @@ main() {
         echo "Running smoke tests for all clusters..."
         local overall_result=0
 
-        for cluster in "kind-dev" "kind-prod" "kind-mgmt"; do
+        for cluster in "dev" "prod" "mgmt"; do
             # Check if kubeconfig file exists for cluster
-            local kubeconfig_file="$HOME/.kube/kind-${cluster}"
+            local kubeconfig_file="$HOME/.kube/cuddly-disco-${cluster}"
             if [ -f "$kubeconfig_file" ]; then
                 # Check if cluster is accessible
                 if KUBECONFIG="$kubeconfig_file" kubectl cluster-info &>/dev/null; then

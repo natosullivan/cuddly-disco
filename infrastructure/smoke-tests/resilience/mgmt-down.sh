@@ -35,7 +35,7 @@
 #   5. Starts mgmt, waits for its Applications to sync, and checks nothing on
 #      dev or prod was deleted or recreated.
 #
-# Requires: kubectl, jq, curl, git, docker (and k3d for k3d clusters).
+# Requires: kubectl, jq, curl, git, k3d.
 
 set -uo pipefail
 
@@ -62,7 +62,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-for tool in kubectl jq curl git docker; do
+for tool in kubectl jq curl git k3d; do
     if ! command -v "$tool" &>/dev/null; then
         echo "ERROR: $tool not found"
         exit 1
@@ -79,7 +79,7 @@ section() {
 k() {
     local env=$1
     shift
-    local file="$HOME/.kube/kind-kind-${env}"
+    local file="$HOME/.kube/cuddly-disco-${env}"
     if [ -f "$file" ]; then
         KUBECONFIG="$file" kubectl --request-timeout=10s "$@"
     else
@@ -110,31 +110,10 @@ app_synced_healthy() {
     [ "$(app_field "$1" "$2" '{.status.sync.status}/{.status.health.status}')" = "Synced/Healthy" ]
 }
 
-# --- mgmt cluster start/stop (k3d or kind) -------------------------------------
+# --- mgmt cluster start/stop ----------------------------------------------------
 
-MGMT_PROVIDER=""
-CONTAINERS=$(docker ps -a --format '{{.Names}}')
-if grep -qx 'k3d-kind-mgmt-server-0' <<< "$CONTAINERS"; then
-    MGMT_PROVIDER=k3d
-elif grep -qx 'kind-mgmt-control-plane' <<< "$CONTAINERS"; then
-    MGMT_PROVIDER=kind
-fi
-
-stop_mgmt() {
-    if [ "$MGMT_PROVIDER" = k3d ]; then
-        k3d cluster stop kind-mgmt >/dev/null
-    else
-        docker stop kind-mgmt-control-plane >/dev/null
-    fi
-}
-
-start_mgmt() {
-    if [ "$MGMT_PROVIDER" = k3d ]; then
-        k3d cluster start kind-mgmt >/dev/null
-    else
-        docker start kind-mgmt-control-plane >/dev/null
-    fi
-}
+stop_mgmt() { k3d cluster stop mgmt >/dev/null; }
+start_mgmt() { k3d cluster start mgmt >/dev/null; }
 
 MGMT_STOPPED=false
 restore_mgmt() {
@@ -170,12 +149,8 @@ echo "=========================================="
 echo "Resilience test: mgmt down"
 echo "=========================================="
 
-if [ -z "$MGMT_PROVIDER" ]; then
-    echo "ERROR: no mgmt cluster container found (k3d-kind-mgmt-server-0 or kind-mgmt-control-plane)"
-    exit 1
-fi
-if [ "$MGMT_PROVIDER" = k3d ] && ! command -v k3d &>/dev/null; then
-    echo "ERROR: k3d not found"
+if ! k3d cluster get mgmt &>/dev/null; then
+    echo "ERROR: no k3d cluster named mgmt"
     exit 1
 fi
 
@@ -215,7 +190,7 @@ for env in "${ENVS[@]}"; do
 done
 
 # --- 2. Stop mgmt ------------------------------------------------------------------
-section "2. Stop mgmt ($MGMT_PROVIDER)"
+section "2. Stop mgmt"
 
 MGMT_STOPPED=true
 stop_mgmt

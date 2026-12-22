@@ -32,7 +32,7 @@ echo ""
 CHECK_APPLICATIONSET=false
 CHECK_LOCAL_APPS=false
 CHECK_DEPLOYED_RESOURCES=false
-if [ "$CLUSTER_NAME" = "kind-mgmt" ]; then
+if [ "$CLUSTER_NAME" = "mgmt" ]; then
     if [ "$DEPLOYMENT_MODE" = "multi" ]; then
         # mgmt holds one app-config Application per app per environment
         APPS_TO_CHECK=("backend-dev" "backend-prod" "frontend-dev" "frontend-prod")
@@ -70,7 +70,7 @@ if [ "$CHECK_LOCAL_APPS" = true ]; then
         else
             exists=false
         fi
-        if [ "$CLUSTER_NAME" = "kind-dev" ]; then
+        if [ "$CLUSTER_NAME" = "dev" ]; then
             if [ "$exists" = true ]; then
                 print_test_result "PASS" "ApplicationSet '${app}-branches' exists in dev"
             else

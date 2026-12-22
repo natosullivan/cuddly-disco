@@ -1,12 +1,12 @@
 # Production Kubernetes Cluster
 
-Terraform configuration for the local prod cluster (`kind-prod`), with ArgoCD and Istio.
+Terraform configuration for the local prod cluster (`prod`), with ArgoCD and Istio.
 You'll usually create it with `../deploy-clusters.sh` rather than by hand.
 
 ## Configuration
 
-- **Cluster Name:** `kind-prod`
-- **Kubernetes Version:** v1.37.0
+- **Cluster Name:** `prod`
+- **Kubernetes Version:** v1.37 (`rancher/k3s:v1.37.3-k3s1`)
 - **Worker Nodes:** 0 (control-plane only)
 - **ArgoCD UI:** http://localhost:30081 (NodePort 30080)
 - **Frontend:** http://cuddly-disco.ai.localhost:3001
@@ -21,7 +21,7 @@ cd infrastructure/prod
 terraform init
 terraform apply
 
-export KUBECONFIG=~/.kube/kind-kind-prod
+export KUBECONFIG=~/.kube/cuddly-disco-prod
 kubectl get nodes
 
 # ArgoCD admin password

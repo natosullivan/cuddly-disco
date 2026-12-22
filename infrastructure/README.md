@@ -73,7 +73,7 @@ infrastructure/
 │   └── terraform.tfvars
 ├── localdev/                    # Local cluster without ArgoCD
 ├── modules/                     # Reusable Terraform modules
-│   ├── k8s/                     # Cluster module (k3d default, or Kind)
+│   ├── k8s/                     # Cluster module (k3d)
 │   ├── argocd/                  # ArgoCD installation module
 │   └── istio/                   # Istio + Gateway API module
 ├── benchmarks/                  # Cluster footprint results (measure-footprint.sh)
@@ -101,7 +101,6 @@ infrastructure/
 | `--exclude <list>` | Exclude clusters from deployment | `--exclude mgmt` |
 | `--mode <mode>` | ArgoCD mode: `multi` or `single` | `--mode single` |
 | `--git-revision <rev>` | Git revision the ArgoCD config tracks (default: HEAD) | `--git-revision feature/x` |
-| `--provider <name>` | Cluster provider: `k3d` (default) or `kind` | `--provider kind` |
 | `--skip-apps` | Skip application deployment | `--skip-apps` |
 | `--infra-only` | Same as --skip-apps | `--infra-only` |
 | `--help`, `-h` | Show help message | `--help` |
@@ -124,13 +123,13 @@ infrastructure/
 ```bash
 # Test specific cluster
 cd smoke-tests
-./run-smoke-tests.sh kind-dev
+./run-smoke-tests.sh dev
 
 # Test all clusters
 ./run-smoke-tests.sh all
 
 # Test with specific deployment mode
-DEPLOYMENT_MODE=single ./run-smoke-tests.sh kind-dev
+DEPLOYMENT_MODE=single ./run-smoke-tests.sh dev
 ```
 
 ### Test Coverage
@@ -159,41 +158,41 @@ DEPLOYMENT_MODE=single ./run-smoke-tests.sh kind-dev
 
 ## Cluster Information
 
-### Dev Cluster (kind-dev)
+### Dev Cluster (dev)
 
-- **Kubeconfig:** `~/.kube/kind-kind-dev`
+- **Kubeconfig:** `~/.kube/cuddly-disco-dev`
 - **ArgoCD UI:** http://localhost:30080
 - **Frontend:** http://dev.cuddly-disco.ai.localhost:3000
 - **Gateway Port:** 3000 (NodePort 30001 → host 3000)
 - **Resources:** 1 control-plane node
 
 ```bash
-export KUBECONFIG=~/.kube/kind-kind-dev
+export KUBECONFIG=~/.kube/cuddly-disco-dev
 kubectl get pods -A
 ```
 
-### Prod Cluster (kind-prod)
+### Prod Cluster (prod)
 
-- **Kubeconfig:** `~/.kube/kind-kind-prod`
+- **Kubeconfig:** `~/.kube/cuddly-disco-prod`
 - **ArgoCD UI:** http://localhost:30081
 - **Frontend:** http://cuddly-disco.ai.localhost:3001
 - **Gateway Port:** 3001 (NodePort 30001 → host 3001)
 - **Resources:** 1 control-plane node
 
 ```bash
-export KUBECONFIG=~/.kube/kind-kind-prod
+export KUBECONFIG=~/.kube/cuddly-disco-prod
 kubectl get pods -A
 ```
 
-### Management Cluster (kind-mgmt)
+### Management Cluster (mgmt)
 
-- **Kubeconfig:** `~/.kube/kind-kind-mgmt`
+- **Kubeconfig:** `~/.kube/cuddly-disco-mgmt`
 - **ArgoCD UI:** http://localhost:30082
 - **Resources:** 1 control-plane node
 - **Registers:** Dev and prod clusters
 
 ```bash
-export KUBECONFIG=~/.kube/kind-kind-mgmt
+export KUBECONFIG=~/.kube/cuddly-disco-mgmt
 kubectl get applications -n argocd
 ```
 
@@ -265,13 +264,13 @@ cd mgmt && eval $(terraform output -raw argocd_admin_password_command)
 
 ```bash
 # List running clusters
-docker ps | grep kind
+k3d cluster list
 
 # Check kubeconfig files
-ls -la ~/.kube/kind-*
+ls -la ~/.kube/cuddly-disco-*
 
 # Test cluster connectivity
-export KUBECONFIG=~/.kube/kind-kind-dev
+export KUBECONFIG=~/.kube/cuddly-disco-dev
 kubectl cluster-info
 ```
 
@@ -279,11 +278,11 @@ kubectl cluster-info
 
 ```bash
 # Single-cluster mode
-export KUBECONFIG=~/.kube/kind-kind-dev
+export KUBECONFIG=~/.kube/cuddly-disco-dev
 kubectl get applications -n argocd
 
 # Multi-cluster mode
-export KUBECONFIG=~/.kube/kind-kind-mgmt
+export KUBECONFIG=~/.kube/cuddly-disco-mgmt
 kubectl get applications -n argocd
 kubectl get applicationset -n argocd
 ```
@@ -291,7 +290,7 @@ kubectl get applicationset -n argocd
 ### Check Application Pods
 
 ```bash
-export KUBECONFIG=~/.kube/kind-kind-dev
+export KUBECONFIG=~/.kube/cuddly-disco-dev
 
 # Backend
 kubectl get pods -n cuddly-disco-backend
@@ -312,7 +311,7 @@ curl -H "Host: dev.cuddly-disco.ai.localhost" http://localhost:3000
 curl -H "Host: cuddly-disco.ai.localhost" http://localhost:3001
 
 # Backend (via port-forward)
-export KUBECONFIG=~/.kube/kind-kind-dev
+export KUBECONFIG=~/.kube/cuddly-disco-dev
 kubectl port-forward -n cuddly-disco-backend svc/backend-service 5000:5000
 curl http://localhost:5000/health
 curl http://localhost:5000/api/message
@@ -324,8 +323,8 @@ curl http://localhost:5000/api/message
 # Destroy specific cluster
 cd dev && terraform destroy -auto-approve
 
-# Or use kind directly
-kind delete cluster --name kind-dev
+# Or use k3d directly
+k3d cluster delete dev
 
 # Then re-run deployment
 cd .. && ./deploy-clusters.sh --clusters dev
@@ -338,7 +337,7 @@ cd .. && ./deploy-clusters.sh --clusters dev
 cd dev && terraform apply
 
 # Check smoke test output
-cd smoke-tests && ./run-smoke-tests.sh kind-dev
+cd smoke-tests && ./run-smoke-tests.sh dev
 ```
 
 ## Manual Terraform Commands
@@ -405,8 +404,8 @@ cd ../dev && terraform destroy
 ./deploy-clusters.sh --exclude mgmt --infra-only
 
 # Step 2: Verify infrastructure
-cd smoke-tests && ./run-smoke-tests.sh kind-dev
-cd smoke-tests && ./run-smoke-tests.sh kind-prod
+cd smoke-tests && ./run-smoke-tests.sh dev
+cd smoke-tests && ./run-smoke-tests.sh prod
 
 # Step 3: Deploy mgmt and apps
 ./deploy-clusters.sh --clusters mgmt

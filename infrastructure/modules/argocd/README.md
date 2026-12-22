@@ -5,14 +5,14 @@ This Terraform module installs ArgoCD on a Kubernetes cluster using the official
 ## Features
 
 - Installs ArgoCD via Helm chart
-- Configurable service type (NodePort for Kind, LoadBalancer for cloud)
+- Configurable service type (NodePort for local clusters, LoadBalancer for cloud)
 - Optional namespace creation
 - Supports insecure mode for local development
 - Customizable via Helm values override
 
 ## Prerequisites
 
-- Kubernetes cluster (Kind, EKS, GKE, etc.)
+- Kubernetes cluster (k3d, EKS, GKE, etc.)
 - Helm >= 3.0
 - kubectl configured to access the cluster
 
@@ -28,7 +28,7 @@ module "argocd" {
 }
 ```
 
-### Example with NodePort (Kind/Local)
+### Example with NodePort (local)
 
 ```hcl
 module "argocd" {
@@ -92,7 +92,7 @@ eval $(terraform output -raw argocd_admin_password_command)
 
 ### Access the UI
 
-**NodePort (Kind/Local):**
+**NodePort (local):**
 ```bash
 # Access at http://localhost:30080
 # Login: admin / <password-from-above>

@@ -15,10 +15,10 @@ Two layers of ArgoCD, each with one job:
 mgmt ArgoCD
   └─ ApplicationSet "app-config"       (k8s/argocd-appsets/app-config.yaml)
        reads k8s/team-apps/*/config.yaml × [dev, prod]
-       ├─ frontend-dev   → kind-dev  ns argocd ─┐
-       ├─ frontend-prod  → kind-prod ns argocd  │ each renders the shared chart
-       ├─ backend-dev    → kind-dev  ns argocd  │ k8s/platform/app-config
-       └─ backend-prod   → kind-prod ns argocd ─┘
+       ├─ frontend-dev   → dev       ns argocd ─┐
+       ├─ frontend-prod  → prod      ns argocd  │ each renders the shared chart
+       ├─ backend-dev    → dev       ns argocd  │ k8s/platform/app-config
+       └─ backend-prod   → prod      ns argocd ─┘
                     │
    dev ArgoCD                                  prod ArgoCD
    ├─ Application frontend    (main)           ├─ Application frontend
@@ -183,6 +183,6 @@ helm template frontend-dev k8s/platform/app-config \
 Check:
 
 ```bash
-KUBECONFIG=~/.kube/kind-kind-mgmt kubectl get applications -n argocd      # <app>-<env>
-KUBECONFIG=~/.kube/kind-kind-dev  kubectl get applications,applicationsets -n argocd
+KUBECONFIG=~/.kube/cuddly-disco-mgmt kubectl get applications -n argocd      # <app>-<env>
+KUBECONFIG=~/.kube/cuddly-disco-dev  kubectl get applications,applicationsets -n argocd
 ```

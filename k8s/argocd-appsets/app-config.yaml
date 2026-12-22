@@ -30,9 +30,9 @@ spec:
       - list:
           elements:
           - environment: dev
-            cluster: kind-dev
+            cluster: dev
           - environment: prod
-            cluster: kind-prod
+            cluster: prod
   template:
     metadata:
       name: '{{ .name }}-{{ .environment }}'

@@ -1,10 +1,8 @@
 module "k8s" {
   source = "../modules/k8s"
 
-  cluster_name       = var.cluster_name
-  cluster_provider   = var.cluster_provider
-  kubernetes_version = var.kubernetes_version
-  num_worker_nodes   = var.num_worker_nodes
+  cluster_name     = var.cluster_name
+  num_worker_nodes = var.num_worker_nodes
 
   # Expose ArgoCD UI (30080 → host 30082)
   extra_port_mappings = var.extra_port_mappings
