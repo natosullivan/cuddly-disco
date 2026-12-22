@@ -7,9 +7,7 @@ environments: [dev, prod]
 
 # Dev only: deploy a version of the app for each PR that changes it.
 # Access a branch deployment with the header "X-Version: <branch>".
+# A PR that changes the app's code (source) or this chart gets one.
 branchDeployments:
   enabled: true
-  paths:                 # A PR touching any of these gets the "branch-frontend" label
-  - apps/frontend/**
-  - k8s/team-apps/frontend/**
-  buildContext: apps/frontend
+  source: apps/frontend  # App code, also the docker build context

@@ -17,7 +17,7 @@ environments: []         # Environments the app should run in, e.g. [dev, prod]
 
 branchDeployments:
   enabled: false         # Dev only: deploy a version per labelled PR
-  paths: []              # Used by CI to decide which apps a PR changes
-  buildContext: ""       # Used by CI: docker build context for the app image
+  source: ""             # Used by CI: the app's code folder (and docker build context).
+                         # A PR touching it or the chart folder gets a branch deployment.
   requeueAfterSeconds: 180
   githubTokenSecret: github-token   # Secret in the argocd namespace with key "token"

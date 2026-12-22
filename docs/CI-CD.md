@@ -146,8 +146,9 @@ This architecture ensures:
 `.github/workflows/branch-deployments.yml` runs on PRs against `main` (not forks):
 
 1. **Detect:** works out the branch identifier (`infrastructure/sanitize-branch-name.sh`)
-   and which apps the PR changes, using `branchDeployments.paths` in each
-   `k8s/team-apps/*/config.yaml` (`.github/scripts/detect-branch-apps.py`).
+   and which apps the PR changes: an app is changed if the PR touches its
+   `branchDeployments.source` folder or its chart folder (where its
+   `k8s/team-apps/<app>/config.yaml` sits). See `.github/scripts/detect-branch-apps.py`.
 2. **Build:** builds and pushes `ghcr.io/<repo>/<app>:<branch>-<first 8 of SHA>` for each changed app.
 3. **Label:** adds `branch-<app>` to the PR, after the images exist.
 

@@ -10,7 +10,5 @@ environments: [dev, prod]
 # (backend-<branch>) instead of a header-based route.
 branchDeployments:
   enabled: true
-  paths:                 # A PR touching any of these gets the "branch-backend" label
-  - apps/backend/**
-  - k8s/team-apps/backend/**
-  buildContext: apps/backend
+  source: apps/backend   # App code, also the docker build context. A PR that
+                         # changes it or this chart gets a branch deployment.
