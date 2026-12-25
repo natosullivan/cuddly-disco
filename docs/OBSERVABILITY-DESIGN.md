@@ -1,288 +1,318 @@
 # Observability Design: Honeycomb + OpenTelemetry
 
-**Status:** Draft v3, ready for review
-**Feature:** Add Honeycomb observability with OpenTelemetry
-**Date:** 2026-12-06
+**Status:** Draft v4, design only (nothing built yet)
+**Date:** 2026-12-26
 
 **Changelog**
 - v1: per-cluster pipelines.
-- v2: one central pipeline in `kind-mgmt`.
-- v3: rebased onto layered Argo CD (`feature/layered-argocd`) and k3d; measured capacity; work split into a two-branch stack.
+- v2: one central pipeline in mgmt.
+- v3: layered ArgoCD and k3d; measured capacity; two-branch stack.
+- v4: updated for the merged platform layout (`apps/<app>/`, `platform/`, k3d only). Kafka, OpenTelemetry `tail_sampling`, traces only, and a central pipeline in mgmt are decided. Capacity re-measured. Failure behaviour (§5) and sampled counts (§6) tested in a throwaway pipeline.
 
 ## 1. Goals
 
-1. A single trace for every request, from the Istio gateway through the Next.js server to Flask, including branch deployments (`X-Version: <branch>`).
-2. A full, production-shaped telemetry pipeline: agent tier → load-balancing tier → processing (tail-sampling) tier → Honeycomb.
-3. **One shared pipeline in `kind-mgmt`** serving dev and prod, to save memory.
-4. Optionally, Kafka as a durable buffer at the load-balancing tier.
-5. Delivered through the layered Argo CD model and Terraform, with no secrets in Git.
-6. Vendor-neutral instrumentation: only the last exporter knows about Honeycomb.
+1. One trace per request, from the Istio gateway through Next.js to Flask, including branch deployments (`X-Version: <branch>`).
+2. A pipeline that keeps every error, slow request and branch deployment trace, plus 10% of the rest.
+3. Known behaviour when part of it breaks: what survives, what is lost, and how much.
+4. Counts in Honeycomb that are still right after sampling.
+5. Delivered through layered ArgoCD and Terraform, with no secrets in Git.
+6. Only the last exporter knows about Honeycomb.
 
-**Non-goals:** a self-hosted backend (no Grafana, Tempo or Prometheus), browser/RUM telemetry, alerting/SLOs (a later phase, done in Honeycomb).
+**Not in this piece of work:** logs, metrics, browser telemetry, alerting/SLOs, and a self-hosted backend.
 
-## 2. Delivery: a two-branch stack
+## 2. Decisions
 
-```
-main
- └─ feature/layered-argocd              (in review: layered Argo CD + branch deployments)
-     └─ feature/observability           (this branch: pipeline)
-         └─ feature/otel-instrumentation (app instrumentation)
-```
+| # | Decision | Outcome | Status |
+|---|---|---|---|
+| D1 | Kafka | Yes. One single-broker cluster in mgmt (§7 compares one and two) | **Decided**; count is a recommendation |
+| D2 | Separate ingest tier | Yes. It is the way in from dev and prod, and the only Kafka producer | Recommended |
+| D3 | Tail sampler | OpenTelemetry `tail_sampling`, not Refinery | **Decided** |
+| D4 | Where the pipeline runs | Central, in mgmt | **Decided**, unless two Kafka clusters fit comfortably. They don't (§7) |
+| D5 | Signals | Traces only | **Decided** |
+| D6 | Strimzi and Kubernetes 1.37 | Strimzi 1.4.0 is tested on Kubernetes 1.32–1.37 and supports Kafka 4.3.0–4.4.0 | **Resolved** |
+| D7 | Honeycomb environments | Two: `dev` and `prod` | **Open** (recommended) |
+| D8 | mgmt runs a workload itself | Yes, as a documented platform exception (§4.2) | **Decided** |
+| D9 | Branches | `feature/observability`, then `feature/otel-instrumentation` on top | **Decided** |
 
-| Branch | Scope | Verified with |
-|---|---|---|
-| `feature/observability` | Agents in dev/prod, central ingest/processor (+ Kafka) in mgmt, Istio gateway tracing, Honeycomb secrets via Terraform, `OTEL_*` env wiring in the app charts (inert until apps are instrumented) | `telemetrygen` (synthetic traces with chosen errors, latency and branches) + real gateway spans |
-| `feature/otel-instrumentation` | Flask + Next.js SDKs, Dockerfile changes, tests | Branch deployment in dev (`X-Version: otel-instrumentation`) sending real traces into the proven pipeline |
+## 3. What this builds on
 
-**Why a stack and not two siblings:** the instrumentation branch depends on the pipeline branch in two ways. It uses the `OTEL_*` env wiring, and it can only be verified end to end once the pipeline exists in dev. Instrumentation only touches `apps/`, so rebases cascading down the stack should be conflict-free.
+State of `main` at v1.4.0:
 
-**Merge order:** bottom-up. After each parent merges (squash), rebase the child with `git rebase --onto main <old-parent-tip>` and retarget its PR to `main`.
-
-## 3. Current state (what this builds on)
-
-| Area | State on `feature/layered-argocd` |
+| Area | State |
 |---|---|
-| Clusters | 3 lab clusters + standalone `kind-localdev`, all single-node, **k8s v1.37**. Default provider **k3d** (Kind still supported). Cluster names unchanged: `kind-mgmt`, `kind-dev`, `kind-prod` |
-| Networking | Shared Docker network `cuddly-lab` (k3d) or `kind` (Kind). Nodes are reachable by container name: `k3d-<cluster>-server-0` (k3d) / `<cluster>-control-plane` (Kind). mgmt's Argo CD already relies on this (`cluster_endpoint_internal`) |
-| GitOps | **Layered Argo CD.** mgmt's `app-config` ApplicationSet renders `k8s/platform/app-config` into each cluster's `argocd` namespace. Each cluster's own Argo CD deploys the apps. Deletes don't cascade from mgmt (`preserveResourcesOnDeletion`, `prune: false`). Stated principle: **mgmt never deploys an app itself and isn't a single point of failure** |
-| Versions | Main instance `<app>`. Branch instances `<app>-<branch>` (dev only), routed by `X-Version: <branch>`. Branch backends get their own Service, but frontends call the main `backend` |
-| Secrets pattern | `TF_VAR_github_token` → Secret in dev's `argocd` ns. We'll follow the same pattern for Honeycomb keys |
-| Ingress | Istio, gateway only, **no sidecars** |
+| Clusters | `dev`, `prod`, `mgmt`, plus a standalone `localdev`. Single-node k3d, k3s v1.37.3. Kubeconfigs are `~/.kube/cuddly-disco-<cluster>` |
+| Networking | All on the Docker network `cuddly-lab`. Nodes are reachable by container name; a pod in dev resolves `k3d-mgmt-server-0` (checked) |
+| Apps | `apps/<app>/` holds the code, `config.yaml` (registration) and `chart/` |
+| Platform | `platform/appsets/app-config.yaml` runs on mgmt and renders `platform/app-config` into the `argocd` namespace on dev and prod. Each cluster's own ArgoCD deploys the apps |
+| Deletes | Don't cascade from mgmt (`preserveResourcesOnDeletion`, `prune: false`) |
+| Branch deployments | Dev only, `<app>-<branch>`, one per labelled PR. Branch frontends call the main `backend` |
+| Secrets | `TF_VAR_github_token` becomes a Secret in dev. Honeycomb keys follow the same pattern |
+| Ingress | Istio 1.32 gateway only, no sidecars |
 | Telemetry | None |
 
-## 4. Target architecture
-
-**What stays per cluster:** a lightweight **agent** in each of `dev` and `prod`. It has to be local, because it needs the cluster's own pod metadata, pod logs and kubelet stats, and the apps and gateway need a nearby OTLP endpoint.
-
-**What runs in `mgmt`:** everything heavy (the ingest/load-balancing tier, tail sampling, Kafka and the Honeycomb exporters) runs once, in the `observability` namespace.
-
-### 4a. Baseline (no Kafka)
+## 4. Architecture
 
 ```mermaid
 flowchart LR
-  subgraph dev["kind-dev"]
-    GWd["Istio gateway"] --> FEd["frontend / frontend-&lt;branch&gt;"] --> BEd["backend"]
-    GWd & FEd & BEd -. OTLP .-> AGd["Tier 1: agent<br/>DaemonSet<br/>stamps env=dev"]
+  subgraph dev["dev"]
+    GWd["Istio gateway"] --> FEd["frontend /<br/>frontend-&lt;branch&gt;"] --> BEd["backend"]
+    GWd & FEd & BEd -. OTLP .-> AGd["Agent<br/>stamps env=dev<br/>disk queue"]
   end
-  subgraph prod["kind-prod"]
+  subgraph prod["prod"]
     GWp["Istio gateway"] --> FEp["frontend"] --> BEp["backend"]
-    GWp & FEp & BEp -. OTLP .-> AGp["Tier 1: agent<br/>DaemonSet<br/>stamps env=prod"]
+    GWp & FEp & BEp -. OTLP .-> AGp["Agent<br/>stamps env=prod<br/>disk queue"]
   end
-  subgraph mgmt["kind-mgmt / ns observability"]
-    LB["Tier 2: ingest + load balancer<br/>Deployment ×2, NodePort 30417<br/>loadbalancing exporter<br/>(routing_key: traceID)"] --> TS["Tier 3: processor<br/>StatefulSet ×2<br/>tail_sampling → routing<br/>connector (by env)"]
+  subgraph mgmt["mgmt / ns observability"]
+    IN["Ingest ×2<br/>NodePort 30417"] --> K[("Kafka, 1 broker<br/>otlp_spans<br/>keyed by trace ID")]
+    K --> TS["Processor ×2<br/>tail_sampling<br/>set SampleRate<br/>disk queue"]
   end
-  AGd -- "OTLP/gRPC via<br/>otel-gateway (ExternalName)" --> LB
-  AGp -- "OTLP/gRPC" --> LB
-  TS -- "key: dev" --> HCd[("Honeycomb env: dev")]
-  TS -- "key: prod" --> HCp[("Honeycomb env: prod")]
+  AGd -- "OTLP/gRPC<br/>k3d-mgmt-server-0:30417" --> IN
+  AGp -- "OTLP/gRPC" --> IN
+  TS --> HCd[("Honeycomb dev")]
+  TS --> HCp[("Honeycomb prod")]
 ```
 
-**Reaching mgmt from dev/prod:** the mgmt hostname depends on the provider (`k3d-kind-mgmt-server-0` or `kind-mgmt-control-plane`). Terraform knows which one, so it creates an **`ExternalName` Service `otel-gateway.observability`** in dev and prod pointing at the right host. Agent config then uses a stable in-cluster name, and Git never contains provider-specific hostnames. k3d binds NodePorts directly on the server node (no load-balancer container), so `:30417` is reachable over the Docker network. No new host port mappings are needed.
+### 4.1 Tiers
 
-### 4b. Kafka variant (option)
+All tiers use the upstream `opentelemetry-collector` Helm chart with the contrib image, pinned. The trial used 0.167.0.
 
-Tier 2 stays as the ingest point, but uses the **`kafka` exporter with `partition_traces_by_id: true`** instead of the `loadbalancing` exporter. Every span of a trace lands on the same partition, so each tier-3 consumer sees whole traces. Kafka is **only reachable inside mgmt**, so there are no cross-cluster advertised listeners.
+| Tier | Where | Kind | Key config |
+|---|---|---|---|
+| Agent | dev, prod | DaemonSet | `otlp` receiver. `k8sattributes`. `resource` processor sets `deployment.environment` and `k8s.cluster.name`, so an app can't label itself as the wrong environment. `otlp` exporter to `k3d-mgmt-server-0:30417`, queue on disk (`file_storage`) |
+| Ingest | mgmt | Deployment ×2, NodePort 30417 | `kafka` exporter, `partition_traces_by_id: true`, **`sending_queue` off**, so an agent only gets an OK once Kafka has the spans |
+| Kafka | mgmt | Strimzi, one combined broker/controller | Topic `otlp_spans`, 6 partitions, 24h retention with a size cap, PVC. Reachable only inside mgmt |
+| Processor | mgmt | StatefulSet ×2, PVC each | `kafka` receiver with `group_instance_id` set to the pod name, `tail_sampling`, `transform` (sets `SampleRate`), `routing` by environment, one `otlp` exporter per Honeycomb environment with its queue on disk and retries that never give up |
 
-```mermaid
-flowchart LR
-  AG["Agents (dev, prod)"] -- OTLP --> IN["Tier 2: ingest<br/>kafka exporter<br/>partition_traces_by_id"]
-  subgraph mgmt["kind-mgmt"]
-    IN --> K[("Kafka (Strimzi, KRaft)<br/>otlp_spans / otlp_metrics / otlp_logs")]
-    K --> TS["Tier 3: processor<br/>kafka receiver (consumer group)<br/>tail_sampling → routing"]
-  end
-  TS --> HC[("Honeycomb dev / prod")]
-```
+`memory_limiter` goes first in every tier.
 
-| | Load-balancing exporter (4a) | Kafka (4b) |
+**Why trace ID as the Kafka key:** the sampler needs every span of a trace in the same collector. Keying by trace ID puts them on one partition, and one processor owns each partition.
+
+**Why `group_instance_id`:** a processor pod that restarts within the session timeout gets its own partitions back. Without it every restart triggers a rebalance, which can split traces that are in flight.
+
+### 4.2 Fit with layered ArgoCD
+
+The rule is that mgmt hands out config, never runs an app, and isn't a single point of failure.
+
+- **Agents follow the rule.** mgmt puts an agent Application on dev and prod, and each cluster's own ArgoCD deploys it, with the same delete safety as apps.
+- **The central tiers are an exception.** mgmt's ArgoCD deploys them into mgmt itself. The exception covers platform infrastructure only and gets written up in `PLATFORM-APPS.md`.
+- **mgmt becomes a single point of failure for telemetry, not for apps.** Apps keep running and deploying without it, and agents queue spans on disk until it returns.
+- In `--mode single` there is no mgmt, so agents queue and then drop.
+
+## 5. What survives a failure
+
+Two failures matter most: a collector dying while it holds half a trace, and Honeycomb being unreachable.
+
+### 5.1 Trial results
+
+A throwaway pipeline (ingest, one Kafka broker, one processor, and a stand-in for Honeycomb) ran in plain Docker containers. Every trace was an error, so all should be kept. `decision_wait` was 10s. Each result is one run, so read the loss figures as examples, not rates.
+
+| Test | Sent | Arrived | What it shows |
+|---|---:|---:|---|
+| Processor stopped cleanly | 500 | **500** | On a clean stop the sampler decides early on what it holds. Rollouts are safe |
+| Processor killed mid-trace (`kill -9`) | 500 | **417** | 83 traces lost and one arrived missing a span |
+| Same, with `message_marking.after: true` | 500 | **383** | The obvious setting doesn't help |
+| Kafka rewound after that second kill | 500 | **500** | Everything came back, but the 383 that had already arrived were sent twice |
+| Backend down, then processor killed too | 500 | **500** | The processor's disk queue held them |
+
+### 5.2 A collector dies mid-trace
+
+**The catch:** Kafka does not save these traces by default. The sampler accepts spans into memory immediately, so the receiver tells Kafka they are done while they are still waiting for a decision. A crash loses whatever is waiting.
+
+| | Survives | Can be lost |
 |---|---|---|
-| Trace-complete routing | Yes, consistent hashing on trace ID via the tier-3 headless service | Yes, partitioning by trace ID |
-| Survives a tier-3 or Honeycomb outage | Only the in-memory retry queue | Yes, retained on disk; consumers catch up |
-| Replay / extra consumers | No | Yes |
-| Rebalancing | Ring changes, so traces split briefly | Consumer-group rebalance, so a brief pause |
-| Extra footprint | none (tier 2 exists anyway) | ~1.25 GiB req |
-| Ops complexity | Low | Medium (operator, CRDs, storage, topics) |
+| Processor killed | Everything still in Kafka; traces already decided and in the disk queue | Traces waiting in that processor: up to `decision_wait` worth of its partitions. A trace that straddles the crash can arrive incomplete |
+| Processor stopped cleanly | Everything | Nothing in the trial. A trace cut in two by the stop could be judged on half its spans |
+| Ingest killed | Anything the agent hasn't had an OK for is resent | Nothing expected; possible duplicates. *Not yet tested* |
+| Agent killed | Spans in its disk queue | Spans received but not yet queued, and anything apps send while it is down |
 
-### 4c. Fit with the layered Argo CD principles
+**Design choices:**
+- `decision_wait: 10s` rather than the default 30s, to shrink the window. The frontend gives up on the backend after 2s, so 10s is plenty.
+- **Recovery is a replay, not automatic.** The spans are still in Kafka, so a one-off consumer with its own consumer group re-reads the crash window and sends it to a separate Honeycomb environment or dataset. Rewinding the main group also works, but sends traces twice and inflates the counts.
+- If the main group is ever rewound, it must be idle first. With `group_instance_id` that means waiting out the session timeout after stopping the processor; the trial's first attempt was refused for this reason.
+- The sampler has an experimental option to keep waiting traces on disk (`tail_storage`). Not used in v1.
 
-The layered model says mgmt **deploys config, never apps**, and **isn't a single point of failure**. The central pipeline breaks both, deliberately:
+### 5.3 Honeycomb is unreachable
 
-| Principle | How this design handles it |
-|---|---|
-| mgmt never deploys an app itself | **Exception: platform infrastructure.** The central pipeline is the first workload mgmt's own Argo CD deploys into mgmt (`in-cluster`). Documented in `PLATFORM-APPS.md` as a platform exception; team apps are unchanged |
-| Agents follow the layered model | Yes. mgmt renders agent Applications into dev/prod `argocd`, and each cluster's Argo CD deploys its agent. Same delete-safety (`preserveResourcesOnDeletion`, `prune: false`) |
-| mgmt isn't a single point of failure | **Accepted for telemetry only.** Apps keep running and deploying without mgmt. Telemetry is buffered in each agent's disk queue (`file_storage`) and flushed when mgmt returns; data is dropped only once the queue fills. In `--mode single` (no mgmt), agents buffer, then drop |
-| Fallback if that's not acceptable | Hybrid: agents fail over straight to Honeycomb (`failover` connector). Costs Honeycomb keys in dev/prod and loses tail sampling during the outage. **Not proposed for v1** |
+**The catch:** this isn't Kafka's job either. In the trial, consumer lag stayed at 0 for the whole outage: the processor kept reading, sampling and queueing. What saved the traces was the exporter's **disk queue**. With the default in-memory queue, killing the processor would lose them, and the default retry gives up after 5 minutes.
 
-### 4d. Central vs per-cluster (summary from v2)
-
-| | Per-cluster | **Central in mgmt** |
+| Outage | Survives | Can be lost |
 |---|---|---|
-| Memory req (no Kafka) | ~1.8 GiB | **~1.0 GiB** |
-| Kafka covering dev + prod | ~3.8 GiB (2 brokers) | **~2.3 GiB (1 broker)** |
-| Honeycomb keys live in | dev + prod | **mgmt only** |
-| Blast radius | One env | Both envs' telemetry (buffered) |
-| Noisy neighbour | Isolated | Shared tier 3; `memory_limiter` + per-env routing |
-| Cross-cluster traffic | None | Plaintext OTLP on the Docker bridge (lab-acceptable; prod would add TLS + `bearertokenauth`) |
+| Honeycomb down, processors healthy | Sampled traces, until the disk queue fills | Traces sampled after it fills |
+| Honeycomb down and a processor restarts | Same; the queue is on a PVC | As above, plus the mid-trace window if it crashed |
+| Queue fills | Raw spans, for as long as Kafka retains them (replay) | Nothing within retention, if someone replays |
 
-## 5. Components
+Queue size and Kafka retention set how long an outage we can ride out. Size both from real traffic in phase 3.
 
-### 5.1 Instrumentation (branch 2: `feature/otel-instrumentation`)
+### 5.4 What Kafka is actually for
 
-**Backend (Flask)**
-- Add `opentelemetry-distro`, `opentelemetry-exporter-otlp`, `opentelemetry-instrumentation-flask` and `opentelemetry-instrumentation-logging`.
-- `CMD ["opentelemetry-instrument", "python", "app.py"]`. Gate `debug=True` on an env var (the reloader breaks auto-instrumentation). Add one custom span attribute in `get_message`.
+- **All processors down for a while.** Spans wait in Kafka and are read when they return. Only the traces they held in memory are at risk.
+- **Replay** after a crash, a full queue or a bad sampling policy.
+- **Whole traces per processor**, through the trace ID key.
 
-**Frontend (Next.js 14)**
-- `instrumentation.ts` with `@vercel/otel`, and `experimental.instrumentationHook: true` in `next.config.mjs`.
-- The server-side `fetch` is auto-instrumented and injects `traceparent`. The 2s timeout abort shows up as an error span.
+If Kafka or all of mgmt is down, ingest refuses spans and the agents' disk queues take over. *Not yet tested.*
 
-**Branch-deployment caveat for verification:** branch frontends call the main `backend`, so a backend branch instance gets no traffic through the gateway. Verify backend instrumentation either by deploying both apps' branch instances and pointing the branch frontend at `backend-<branch>`, or with a port-forward. The instrumentation PR touches both apps, so both get branch builds.
+## 6. Sampling and correct counts
 
-### 5.2 Env wiring (branch 1, inert until branch 2)
+| Policy, in order | Keep | `SampleRate` |
+|---|---:|---:|
+| `errors`: any span with error status | 100% | 1 |
+| `slow`: longer than 500ms | 100% | 1 |
+| `branch`: `cuddly_disco.default_version` is `"false"` on any span | 100% | 1 |
+| `baseline`: everything else | 10% | 10 |
 
-Added to both app charts' Deployment templates, derived from values the platform already sets:
+`cuddly_disco.default_version` arrives through `OTEL_RESOURCE_ATTRIBUTES`, which makes it text. Use a `string_attribute` policy, not a boolean one.
+
+**The problem:** Honeycomb multiplies counts by a `SampleRate` attribute on each span. OpenTelemetry's sampler doesn't set one, so ordinary traffic would look 10 times smaller than it is while errors looked right, and the error rate would be about 10 times too high.
+
+**The fix:** turn on the collector's `processor.tailsamplingprocessor.recordpolicy` feature gate, which records the policy that kept each trace (in the span's scope attributes). A `transform` step then sets the rate for `baseline` only:
 
 ```yaml
-OTEL_SERVICE_NAME: {{ .Values.nameOverride }}                  # frontend / backend
+transform:
+  trace_statements:
+    - context: span
+      statements:
+        - set(attributes["SampleRate"], 10) where instrumentation_scope.attributes["tailsampling.policy"] == "baseline"
+```
+
+**Trial results:**
+
+| Sent | Kept | Count after weighting |
+|---|---|---|
+| 2,000 normal | 202 | 2,020 (1% high) |
+| 50 errors | 50 | 50 (exact) |
+| 40,000 normal | 4,205 | 42,050 (5% high) |
+
+Weighted counts are estimates, so a small error is normal. 5% on the larger run is more than chance alone should give, so phase 3 checks it again.
+
+**Also needed:**
+- Apps don't sample (`parentbased_always_on`), or the rate would be wrong twice over.
+- Set `decision_cache` sizes so late spans follow the decision already made for their trace, and check that late `baseline` spans still get a `SampleRate`.
+- The feature gate could change between releases, so pin the collector version and keep the count check as a test.
+
+## 7. Capacity: one Kafka cluster or two
+
+### 7.1 Measured now
+
+From `infrastructure/benchmarks/20261226-081557-k3d-k8s1.37-layered-argocd.md`, all three clusters running, no branch deployments:
+
+| | Memory used |
+|---|---:|
+| dev | 1,703 MiB |
+| prod | 1,681 MiB |
+| mgmt | 1,089 MiB |
+| Docker and WSL itself (approx.) | 580 MiB |
+| **Total** | **5,053 MiB of 11,872 MiB** |
+
+CPU isn't a constraint: under 1 of 8 cores.
+
+Trial memory at about 1,000 traces a second (3 spans each): Kafka 436–461 MiB with a 512 MiB heap, processor 92 MiB, ingest 62 MiB.
+
+### 7.2 Memory limits
+
+| Component | Limit | One Kafka, in mgmt | Two Kafkas, dev and prod |
+|---|---:|---:|---:|
+| Agent | 256 MiB | ×2 | ×2 |
+| Ingest | 256 MiB | ×2 | none, agents write straight to Kafka |
+| Processor | 512 MiB | ×2 | ×2 (one per cluster) |
+| Strimzi operator | 384 MiB | ×1 | ×2 |
+| Kafka broker | 1,536 MiB | ×1 | ×2 |
+| **Total** | | **3,968 MiB** | **5,376 MiB** |
+
+### 7.3 What's left for other experiments
+
+| | One Kafka | Two Kafkas |
+|---|---:|---:|
+| Expected use (trial figures, Strimzi estimated at 300 MiB) | ~1.2 GiB | ~1.8 GiB |
+| Left over on a normal day | **~5.5 GiB** | **~4.9 GiB** |
+| Left over if everything hits its limit | **~2.8 GiB** | **~1.4 GiB** |
+| Another k3d cluster (1.1–1.7 GiB) still fits in the worst case | Yes, one | At best a bare one |
+| Processors per environment | 2, shared | 1, so no spare |
+| Honeycomb keys live in | mgmt only | dev and prod |
+
+Giving the two-Kafka layout the same redundancy as the central one (2 ingest and 2 processors per cluster) needs about 7.3 GiB at its limits. That's roughly 0.6 GiB more than the laptop has free.
+
+**Recommendation: one Kafka cluster, in mgmt.** Two would run, but only by dropping redundancy, and the worst case leaves no real room for service mesh, Kratix or multi-region work.
+
+**Raising WSL's memory cap isn't free room.** The laptop has 24 GB, and Windows had only 2.7 GB free with the clusters and trial running. Going from the current ~12 GB cap to 16 GB would mean closing things on the Windows side.
+
+Not measured yet: Strimzi's own use, and everything running as pods. Re-run `measure-footprint.sh` after phases 3 and 5.
+
+## 8. Changes by area
+
+```
+platform/
+  app-config/                    # existing
+  appsets/
+    app-config.yaml              # existing
+    platform-config.yaml         # NEW: agent Applications for dev and prod
+    observability-central.yaml   # NEW: central tiers, deployed to mgmt itself
+  observability/                 # NEW
+    agent/values{,-dev,-prod}.yaml
+    ingest/values.yaml
+    processor/values.yaml
+    kafka/                       # Strimzi values, Kafka + KafkaNodePool, topic
+apps/{frontend,backend}/chart/templates/deployment.yaml   # OTEL_* env
+```
+
+- **ArgoCD:** collectors use the upstream chart plus values files from this repo (multi-source Applications). `app-config` assumes a chart in the repo and branch deployments, so agents get their own ApplicationSet.
+- **Sync order in mgmt:** Strimzi, then Kafka and the topic, then processor, then ingest.
+- **`deploy-clusters.sh`** only applies `app-config.yaml` today. It needs to apply the two new files too, with the same `--git-revision` handling.
+- **Terraform:** `infrastructure/mgmt` creates the Honeycomb Secrets from `TF_VAR_honeycomb_api_key_dev` and `_prod`. `infrastructure/modules/istio` adds the tracing provider. The `otel-gateway` Service from v3 is dropped: with Kind gone there is only one hostname, so it goes in the agent's values.
+- **Istio gateway:** an `opentelemetry` provider in istiod's `meshConfig` pointing at the local agent, plus a `Telemetry` resource that also records the `X-Version` header. The gateway starts each trace.
+
+**Env added to both app charts** (does nothing until the apps are instrumented):
+
+```yaml
+OTEL_SERVICE_NAME: {{ .Values.nameOverride }}
 OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent.observability.svc:4318
 OTEL_RESOURCE_ATTRIBUTES: >-
-  service.version={{ .Values.image.tag }},
-  cuddly_disco.version={{ .Values.version.name }},
-  cuddly_disco.default_version={{ .Values.version.isDefault }}
+  service.version={{ .Values.image.tag }},cuddly_disco.version={{ .Values.version.name }},cuddly_disco.default_version={{ .Values.version.isDefault }}
 OTEL_TRACES_SAMPLER: parentbased_always_on
 ```
 
-`deployment.environment` and `k8s.cluster.name` are **not** set by apps. Agents stamp them, so apps can't mislabel prod traffic as dev.
+**App instrumentation** (second branch):
+- **Backend:** `opentelemetry-distro`, the OTLP exporter and Flask instrumentation, started with `opentelemetry-instrument`. `app.py` runs with `debug=True`, and its reloader breaks auto-instrumentation, so that moves behind an env var.
+- **Frontend:** `instrumentation.ts` with `@vercel/otel`, and `experimental.instrumentationHook` in `next.config.mjs`. The backend call then carries the trace, and the 2s timeout shows as an error.
+- **Testing on a branch:** branch frontends call the main `backend`, so point the branch frontend at `backend-<branch>` to see both.
 
-**Istio gateway** (branch 1): an `opentelemetry` extension provider in istiod `meshConfig` (`infrastructure/modules/istio`) pointing at the local agent, plus a `Telemetry` resource. The gateway becomes the trace root, with the route and `X-Version` header visible.
+**Honeycomb:** one dataset per service. Branch deployments share their app's dataset and are filtered by `cuddly_disco.version`. The free plan allows 20M events a month.
 
-### 5.3 Collector tiers
+## 9. Plan
 
-All tiers use the upstream `opentelemetry-collector` Helm chart with the **contrib** image. I recommend the plain chart over the OTel Operator, since we instrument in code.
-
-| Tier | Where | Kind | Replicas | Key config |
-|---|---|---|---|---|
-| 1. Agent | dev, prod | DaemonSet | 1 per node | `otlp` receiver; `memory_limiter`, `k8sattributes`, `resourcedetection`; **`resource` processor upserts `deployment.environment` / `k8s.cluster.name`**; `otlp` exporter → `otel-gateway.observability:30417` with `sending_queue` on `file_storage` (hostPath); later: `filelog`, `kubeletstats` |
-| 2. Ingest / LB | mgmt | Deployment, NodePort `30417` gRPC / `30418` HTTP | 2 | `otlp` receiver; `loadbalancing` exporter (`routing_key: traceID`, `resolver.k8s` → tier-3 headless svc) in 4a, or `kafka` exporter in 4b. Metrics and logs bypass tail sampling |
-| 3. Processor | mgmt | StatefulSet + headless svc | 2 | `tail_sampling` → `routing` connector on `deployment.environment` → `otlp/honeycomb-dev`, `otlp/honeycomb-prod` (`api.honeycomb.io:443`, `x-honeycomb-team` from Secrets); `batch`, `transform`/`redaction` |
-
-**Proposed tail-sampling policy** (most specific first):
-1. Keep 100% of traces with an error status.
-2. Keep 100% of traces slower than 500ms (catches the 2s backend timeout).
-3. Keep 100% of **branch-deployment traffic** (`cuddly_disco.default_version = false` on any span). A branch frontend calling the main backend is still one trace, so the whole trace is kept.
-4. Keep 10% of everything else.
-
-> ⚠️ **Honeycomb count accuracy:** Honeycomb reweights counts using a `SampleRate` attribute. OTel `tail_sampling` doesn't set one, so policy-4 traffic would be under-counted about 10×. Either tag that branch with `SampleRate=10` in tier 3, or use Honeycomb **Refinery** instead (D3).
-
-### 5.4 Honeycomb layout
-
-- Two **environments**, `dev` and `prod`, each with its own ingest key, held **only in mgmt**.
-- Datasets come from `service.name`: `frontend`, `backend`, `istio-ingressgateway`. Branch instances share their app's dataset and are filtered by `cuddly_disco.version`. Metrics go to `k8s-metrics` via `x-honeycomb-dataset`.
-- Free tier (~20M events/month) is plenty.
-
-### 5.5 GitOps layout
-
-```
-k8s/
-  argocd-appsets/
-    app-config.yaml                     # existing (team apps)
-    platform-config.yaml                # NEW (mgmt): agent config → kind-dev, kind-prod
-                                        #   (same layered pattern + delete safety as app-config)
-    observability-central.yaml          # NEW (mgmt): central tier → in-cluster (platform exception)
-  platform/
-    app-config/                         # existing
-    observability/                      # NEW
-      agent/values{,-dev,-prod}.yaml
-      central/
-        ingest-values.yaml
-        processor-values.yaml
-        kafka/                          # only if 4b approved
-          strimzi-operator-values.yaml
-          kafka-cluster.yaml            # Kafka + KafkaNodePool (KRaft, single combined node)
-          topics.yaml
-  team-apps/{frontend,backend}/templates/deployment.yaml   # + OTEL_* env (§5.2)
-```
-
-- Platform components use Argo CD **multi-source** Applications: the upstream chart plus values files from this repo. That's why they get their own `platform-config` instead of reusing `app-config`, which assumes an in-repo chart and branch deployments.
-- **Sync waves (mgmt central):** Strimzi operator (0) → Kafka + topics (1) → processor (2) → ingest (3). Agents can sync in any order thanks to their disk queue.
-- **Terraform:**
-  - `infrastructure/mgmt` creates `honeycomb-dev` / `honeycomb-prod` Secrets from `TF_VAR_honeycomb_api_key_dev` / `_prod` (the same pattern as `TF_VAR_github_token`).
-  - `infrastructure/{dev,prod}` creates the `otel-gateway` ExternalName Service from the provider-aware mgmt hostname.
-  - `infrastructure/modules/istio` adds the tracing provider.
-- **`measure-footprint.sh`**: re-run after each phase, and commit benchmarks alongside the existing ones.
-- **`kind-localdev`** (no mgmt): an all-in-one collector via `helm install`, for fast iteration.
-
-## 6. Resource requirements
-
-Estimates for new components only. Requests are what the scheduler reserves. Limits are the worst case.
-
-| Component | Where | Replicas | CPU req | Mem req | Mem limit |
-|---|---|---|---|---|---|
-| Agent | dev + prod | 1 + 1 | 2 × 100m | 2 × 128Mi | 2 × 256Mi |
-| Ingest / LB | mgmt | 2 | 2 × 50m | 2 × 128Mi | 2 × 256Mi |
-| Processor | mgmt | 2 | 2 × 100m | 2 × 256Mi | 2 × 512Mi |
-| **Pipeline total (4a)** | | | **500m** | **~1.0 GiB** | **~2.0 GiB** |
-| Strimzi operator | mgmt | 1 | 200m | 256Mi | 384Mi |
-| Kafka broker+controller (KRaft, heap 512m), 5–10 Gi PVC | mgmt | 1 | 500m | 1 GiB | 1.5 GiB |
-| **Kafka add-on (4b)** | | | **+700m** | **+1.25 GiB** | **+1.9 GiB** |
-| Kafka HA instead (3 nodes) | mgmt | 3 | +1 CPU | +2 GiB more | +3 GiB more |
-
-Plus SDK overhead in app pods (branch 2): about 20–50Mi each. The frontend's 128Mi limit may need 192–256Mi; I'll measure with `measure-footprint.sh`.
-
-## 7. Current capacity (measured)
-
-From `infrastructure/benchmarks/20261206-104401-k3d-k8s1.37.md` (3 clusters, multi mode, k3d, right-sized):
-
-| | Memory used | CPU used | Requested CPU | Requested memory |
-|---|---|---|---|---|
-| kind-mgmt | 1,280 MiB | 199m | 300m | 508 MiB |
-| kind-dev | 1,894 MiB | 279m | 550m | 652 MiB |
-| kind-prod | 1,827 MiB | 273m | 550m | 652 MiB |
-| **Total** | **5,001 MiB** | **751m** | **1,400m** | **1,812 MiB** |
-| Docker host | 11.6 GiB | 8 CPU | | |
-
-**Headroom: ~6.6 GiB of memory, ~7.2 CPU.** Memory is the constraint. Most current usage is per-node overhead (~1–1.5 GiB per k3s node), not pods.
-
-| Scenario | Mem req | Mem limit | Used + limit vs 11.6 GiB |
+| Phase | Branch | Scope | Done when |
 |---|---|---|---|
-| **E. Central, no Kafka** | ~1.0 GiB | ~2.0 GiB | ~6.9 GiB ✅ comfortable |
-| **F. Central + single-broker Kafka** | ~2.3 GiB | ~3.9 GiB | ~8.8 GiB ✅ fits, ~2.8 GiB spare |
-| G. Central + 3-broker Kafka | ~4.3 GiB | ~6.9 GiB | ~11.8 GiB ❌ needs the WSL bump |
+| 1 | observability | One collector in `localdev`, fed by `telemetrygen` | Test traces show in Honeycomb |
+| 2 | observability | Gateway tracing | Real gateway spans show, with `X-Version` |
+| 3 | observability | Agents, ingest, Kafka and processors through ArgoCD; secrets; env in charts | dev and prod land in the right place; each sampling policy checked; Honeycomb's count is within a few percent of what was sent |
+| 4 | observability | Failure tests on the real clusters | The five tests below pass |
+| 5 | otel-instrumentation | Flask and Next.js | One trace from gateway to backend; branch traffic all kept; tests green |
+| Later | | Logs, then metrics | |
 
-If more room is needed, raise the WSL2 cap (`memory=16GB` in `%UserProfile%\.wslconfig`, +4.4 GiB).
+**Phase 4 failure tests** (scripted next to `smoke-tests/resilience/mgmt-down.sh`):
 
-## 8. Decisions
+| Test | Expected |
+|---|---|
+| Kill a processor mid-trace | Loss no bigger than that processor's `decision_wait` window; replay finds the missing traces |
+| Block Honeycomb for 10 minutes and restart a processor cleanly | Nothing lost; counts match |
+| Stop all processors cleanly for 5 minutes | Kafka lag grows, then drains; nothing lost |
+| Kill an ingest pod | Nothing lost |
+| Stop mgmt for 5 minutes | Agents queue on disk, then flush; apps unaffected. Traces in the processors are at risk if mgmt stops hard |
 
-| # | Decision | Recommendation | Status |
-|---|---|---|---|
-| D1 | Kafka at the LB tier? | Single broker in mgmt (scenario F) | Open |
-| D2 | Separate ingest tier? | Yes: the cross-cluster entry point and the Kafka producer | Open |
-| D3 | Tail sampler | OTel `tail_sampling` + `SampleRate` fix; Refinery fallback | Open |
-| D4 | Pipeline placement | Central in mgmt | **Agreed** |
-| D5 | Logs and metrics scope | Traces first, then logs; k8s metrics last | Open |
-| D6 | Node image / Strimzi compatibility | k8s 1.37 now. Confirm Strimzi's supported range at implementation | Likely resolved |
-| D7 | Honeycomb environments | Two (dev, prod) | Open |
-| D8 | Platform exception for mgmt | Central tier deployed by mgmt into mgmt; documented in `PLATFORM-APPS.md` | Open |
-| D9 | Branch structure | Stack: layered-argocd → observability → otel-instrumentation | **Agreed** |
-
-## 9. Phased plan
-
-| Phase | Branch | Scope | Exit criteria |
-|---|---|---|---|
-| 1 | observability | All-in-one collector in `kind-localdev`, fed by `telemetrygen` | Synthetic traces in Honeycomb |
-| 2 | observability | Istio gateway tracing | Real gateway spans in Honeycomb; `X-Version` visible |
-| 3 | observability | Agents + central ingest/processor via Argo CD; Terraform secrets + ExternalName; env wiring in charts | dev and prod land in separate Honeycomb envs; kill a processor pod and traces stay whole; tail-sampling policies verified with `telemetrygen` |
-| 4 | observability | Kafka variant (if D1) | Stop processors for 5 minutes, restart, and no spans are lost |
-| 5 | observability | Resilience | Stop mgmt for 5 minutes; agent queues flush after |
-| 6 | otel-instrumentation | Flask + Next.js SDKs; branch-deploy in dev | One trace gateway → frontend → backend; branch traffic kept at 100%; tests green |
-| 7 | later | Logs (filelog + trace correlation), then k8s metrics | Click from a trace to its logs |
-
-Run `measure-footprint.sh` at the end of phases 3, 4 and 6.
+**Merging:** pipeline branch first. After it is squash-merged, rebase the second with `git rebase --onto main <old-parent-tip>`.
 
 ## 10. Risks
 
-- **mgmt becomes critical for telemetry**, an accepted exception to the layered principle (§4c). Bounded by the agent queue size.
-- **Provider-specific hostnames.** Handled by Terraform-created ExternalName Services; must work for both k3d and Kind.
-- **Memory pressure** on a single WSL VM. `memory_limiter` is mandatory in every tier.
-- **The Next 14 instrumentation hook is experimental.** Fall back to `@opentelemetry/sdk-node` if `@vercel/otel` misbehaves under standalone output.
-- **Stack churn**: changes to `layered-argocd` during review mean rebasing both branches. Low risk while they don't overlap (we add files under `k8s/platform/observability/` and touch app Deployment templates).
+- **Shared pipeline:** a flood from dev can slow prod's telemetry. `memory_limiter` limits the damage.
+- **Single Kafka broker:** losing its volume loses whatever hasn't been read, and the replay window. Accepted for a laptop.
+- **OTLP between clusters is unencrypted.** Fine on a local Docker network; a real setup needs TLS and authentication.
+- **Sampler features move quickly.** The count fix relies on a feature gate, so pin versions and test.
+- **Next.js 14's instrumentation hook is experimental.** Fall back to `@opentelemetry/sdk-node` if needed.
+
+## Sources
+
+[Tail sampling processor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/processor/tailsamplingprocessor/README.md) ·
+[Kafka receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/receiver/kafkareceiver/README.md) ·
+[Kafka exporter](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/exporter/kafkaexporter/README.md) ·
+[Strimzi versions](https://strimzi.io/downloads/) ·
+[Honeycomb sampled data](https://docs.honeycomb.io/manage-data-volume/sample/sampled-data-in-honeycomb/) ·
+[Honeycomb pricing](https://www.honeycomb.io/pricing)

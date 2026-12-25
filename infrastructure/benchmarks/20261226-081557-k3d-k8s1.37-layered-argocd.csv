@@ -1,0 +1,16 @@
+label,cluster,provider,namespace,pods,mem_mib,cpu_m,req_cpu_m,req_mem_mib
+k3d-k8s1.37-layered-argocd,dev,k3d,argocd,5,274.8,11.6,0.0,0.0
+k3d-k8s1.37-layered-argocd,dev,k3d,istio-system,2,81.2,6.5,150.0,256.0
+k3d-k8s1.37-layered-argocd,dev,k3d,kube-system,3,60.5,11.9,200.0,140.0
+k3d-k8s1.37-layered-argocd,dev,k3d,backend,1,57.0,2.5,50.0,64.0
+k3d-k8s1.37-layered-argocd,dev,k3d,frontend,1,47.8,2.5,50.0,64.0
+k3d-k8s1.37-layered-argocd,dev,k3d,(node overhead),0,1181.6,,,
+k3d-k8s1.37-layered-argocd,mgmt,k3d,argocd,5,317.4,19.2,100.0,368.0
+k3d-k8s1.37-layered-argocd,mgmt,k3d,kube-system,3,79.2,12.7,200.0,140.0
+k3d-k8s1.37-layered-argocd,mgmt,k3d,(node overhead),0,692.0,,,
+k3d-k8s1.37-layered-argocd,prod,k3d,argocd,5,266.3,14.6,0.0,0.0
+k3d-k8s1.37-layered-argocd,prod,k3d,istio-system,2,106.1,8.8,150.0,256.0
+k3d-k8s1.37-layered-argocd,prod,k3d,kube-system,3,75.2,11.9,200.0,140.0
+k3d-k8s1.37-layered-argocd,prod,k3d,backend,1,56.9,3.0,100.0,128.0
+k3d-k8s1.37-layered-argocd,prod,k3d,frontend,1,43.0,2.9,100.0,128.0
+k3d-k8s1.37-layered-argocd,prod,k3d,(node overhead),0,1133.8,,,
