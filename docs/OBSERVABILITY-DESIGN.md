@@ -30,7 +30,7 @@
 | D4 | Where the pipeline runs | Central, in mgmt | **Decided**, unless two Kafka clusters fit comfortably. They don't (§7) |
 | D5 | Signals | Traces only | **Decided** |
 | D6 | Strimzi and Kubernetes 1.37 | Strimzi 1.4.0 is tested on Kubernetes 1.32–1.37 and supports Kafka 4.3.0–4.4.0 | **Resolved** |
-| D7 | Honeycomb environments | Two: `dev` and `prod` | **Open** (recommended) |
+| D7 | Honeycomb environments | Two: `dev` and `prod` | **Decided** |
 | D8 | mgmt runs a workload itself | Yes, as a documented platform exception (§4.2) | **Decided** |
 | D9 | Branches | `feature/observability`, then `feature/otel-instrumentation` on top | **Decided** |
 
