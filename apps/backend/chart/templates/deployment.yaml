@@ -23,17 +23,6 @@ spec:
         - name: http
           containerPort: {{ .Values.service.port }}
           protocol: TCP
-        env:
-        # Tracing. Does nothing until the app has the OpenTelemetry SDK. The agent adds
-        # the environment, so it isn't set here.
-        - name: OTEL_SERVICE_NAME
-          value: {{ .Values.nameOverride | quote }}
-        - name: OTEL_EXPORTER_OTLP_ENDPOINT
-          value: {{ .Values.telemetry.endpoint | quote }}
-        - name: OTEL_RESOURCE_ATTRIBUTES
-          value: "service.version={{ .Values.image.tag }},cuddly_disco.version={{ .Values.version.name | default "main" }},cuddly_disco.default_version={{ .Values.version.isDefault }}"
-        - name: OTEL_TRACES_SAMPLER   # sampling happens in the pipeline, never here
-          value: parentbased_always_on
         {{- if .Values.healthProbes.liveness.enabled }}
         livenessProbe:
           httpGet:

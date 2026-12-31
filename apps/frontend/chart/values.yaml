@@ -49,10 +49,6 @@ config:
   location: "Sydney"
   backendUrl: "http://backend.backend.svc.cluster.local:5000"
 
-# OpenTelemetry agent in this cluster (platform/observability/agent)
-telemetry:
-  endpoint: http://otel-agent.observability.svc.cluster.local:4318
-
 # Resource limits (overridden per environment)
 resources:
   limits:

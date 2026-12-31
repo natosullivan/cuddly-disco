@@ -250,8 +250,9 @@ prod, and Kafka plus one processor per environment on mgmt. To send traces to Ho
 ingest key for each Honeycomb environment before deploying:
 
 ```bash
-export TF_VAR_honeycomb_api_key_dev=...
-export TF_VAR_honeycomb_api_key_prod=...
+# Use the key exactly as Honeycomb shows it: it already includes the Key ID
+export TF_VAR_honeycomb_api_key_dev="$(cat ~/.config/cuddly-disco/honeycomb-dev)"
+export TF_VAR_honeycomb_api_key_prod="$(cat ~/.config/cuddly-disco/honeycomb-prod)"
 ./infrastructure/deploy-clusters.sh
 ```
 

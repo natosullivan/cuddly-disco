@@ -279,20 +279,7 @@ infrastructure/smoke-tests/resilience/telemetry-pipeline.sh   # failure tests
 - **Terraform:** `infrastructure/mgmt` creates the Honeycomb Secrets from `TF_VAR_honeycomb_api_key_dev` and `_prod`. `infrastructure/modules/istio` adds the tracing provider. The `otel-gateway` Service from v3 is dropped: with Kind gone there is only one hostname, so it goes in the agent's values as the Kafka address.
 - **Istio gateway:** an `opentelemetry` provider in istiod's `meshConfig` pointing at the local agent, plus a `Telemetry` resource that also records the `X-Version` header. The gateway starts each trace.
 
-**Env added to both app charts** (does nothing until the apps are instrumented):
-
-```yaml
-OTEL_SERVICE_NAME: {{ .Values.nameOverride }}
-OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-agent.observability.svc:4318
-OTEL_RESOURCE_ATTRIBUTES: >-
-  service.version={{ .Values.image.tag }},cuddly_disco.version={{ .Values.version.name }},cuddly_disco.default_version={{ .Values.version.isDefault }}
-OTEL_TRACES_SAMPLER: parentbased_always_on
-```
-
-**App instrumentation** (second branch):
-- **Backend:** `opentelemetry-distro`, the OTLP exporter and Flask instrumentation, started with `opentelemetry-instrument`. `app.py` runs with `debug=True`, and its reloader breaks auto-instrumentation, so that moves behind an env var.
-- **Frontend:** `instrumentation.ts` with `@vercel/otel`, and `experimental.instrumentationHook` in `next.config.mjs`. The backend call then carries the trace, and the 2s timeout shows as an error.
-- **Testing on a branch:** branch frontends call the main `backend`, so point the branch frontend at `backend-<branch>` to see both.
+**Apps:** nothing changes in the apps or their charts here. Tracing is switched on per app in its platform definition (`config.yaml`), in the next branch.
 
 **Honeycomb:** one dataset per service. Branch deployments share their app's dataset and are filtered by `cuddly_disco.version`. The free plan allows 20M events a month.
 
@@ -302,9 +289,9 @@ OTEL_TRACES_SAMPLER: parentbased_always_on
 |---|---|---|---|
 | 1 | observability | One collector in `localdev`, fed by `telemetrygen` | Skipped: went straight to the real clusters |
 | 2 | observability | Gateway tracing | Real gateway spans show, with `X-Version` |
-| 3 | observability | Agents, Kafka and per-environment processors through ArgoCD; secrets; env in charts | dev and prod land in the right place; each sampling policy checked; Honeycomb's count is within a few percent of what was sent |
+| 3 | observability | Agents, Kafka and per-environment processors through ArgoCD; secrets | dev and prod land in the right place; each sampling policy checked |
 | 4 | observability | Replay job, and failure tests on the real clusters | The tests below pass |
-| 5 | otel-instrumentation | Flask and Next.js | One trace from gateway to backend; branch traffic all kept; tests green |
+| 5 | otel-instrumentation | Auto-instrumentation, switched on per app in `config.yaml` | One trace from gateway to backend; branch traffic all kept; tests green |
 | Later | | Logs, then metrics | |
 
 **Phase 4 failure tests** (scripted next to `smoke-tests/resilience/mgmt-down.sh`):
