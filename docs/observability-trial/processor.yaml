@@ -1,0 +1,21 @@
+receivers:
+  kafka/raw: {brokers: ["obs-trial-kafka:9092"], group_id: sample-dev, initial_offset: latest, session_timeout: 10s, heartbeat_interval: 3s, traces: {topics: [dev.otlp_spans]}}
+  kafka/sampled: {brokers: ["obs-trial-kafka:9092"], group_id: export-dev, initial_offset: latest, session_timeout: 10s, heartbeat_interval: 3s, traces: {topics: [dev.sampled_spans]}, message_marking: {after: true}, autocommit: {enable: true, interval: 100ms}, error_backoff: {enabled: true, initial_interval: 1s, max_interval: 5s, max_elapsed_time: 0s}}
+processors:
+  memory_limiter: {check_interval: 1s, limit_mib: 400}
+  tail_sampling:
+    decision_wait: 10s
+    policies:
+      - {name: errors, type: status_code, status_code: {status_codes: [ERROR]}}
+      - {name: slow, type: latency, latency: {threshold_ms: 500}}
+      - {name: baseline, type: probabilistic, probabilistic: {sampling_percentage: 10}}
+  transform:
+    trace_statements:
+      - {context: span, statements: ['set(attributes["SampleRate"], 10) where instrumentation_scope.attributes["tailsampling.policy"] == "baseline"']}
+exporters:
+  kafka: {brokers: ["obs-trial-kafka:9092"], partition_traces_by_id: true, traces: {topic: dev.sampled_spans}, producer: {required_acks: -1}}
+  otlp: {endpoint: "obs-trial-sink:4317", tls: {insecure: true}, retry_on_failure: {max_elapsed_time: 0s, max_interval: 5s}, sending_queue: {enabled: false}}
+service:
+  pipelines:
+    traces/sample: {receivers: [kafka/raw], processors: [memory_limiter, tail_sampling, transform], exporters: [kafka]}
+    traces/export: {receivers: [kafka/sampled], exporters: [otlp]}
