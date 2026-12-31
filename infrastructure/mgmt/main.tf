@@ -28,7 +28,7 @@ module "argocd" {
       resources = {
         requests = { cpu = "50m", memory = "192Mi" }
         # 512Mi was OOM-killed once mgmt also managed the telemetry pipeline
-        limits   = { memory = "1Gi" }
+        limits = { memory = "1Gi" }
       }
     }
     repoServer = {
