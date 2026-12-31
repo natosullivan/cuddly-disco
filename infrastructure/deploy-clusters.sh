@@ -357,6 +357,33 @@ wait_for_cluster_apps() {
     done
 }
 
+# The operator only adds tracing to a pod as it's created. On a new cluster the apps
+# usually start before the operator does, so restart any that missed it.
+# Usage: restart_untraced_apps <cluster>
+restart_untraced_apps() {
+    local cluster_name=$1
+    export KUBECONFIG="$HOME/.kube/cuddly-disco-${cluster_name}"
+
+    print_msg "$CYAN" "  [${cluster_name}] Waiting for the OpenTelemetry operator..."
+    local waited=0
+    until kubectl get instrumentation default -n observability &>/dev/null; do
+        if [ $waited -ge 300 ]; then
+            print_msg "$YELLOW" "  ⚠ Operator not ready on ${cluster_name}: apps won't be traced until they restart"
+            return 1
+        fi
+        sleep 5; waited=$((waited + 5))
+    done
+
+    local ns deploy
+    while read -r ns deploy; do
+        [ -n "$deploy" ] || continue
+        print_msg "$CYAN" "  [${cluster_name}] Restarting $deploy so it gets traced..."
+        kubectl rollout restart deployment "$deploy" -n "$ns"
+        kubectl rollout status deployment "$deploy" -n "$ns" --timeout=180s || true
+    # In a subshell: the helpers define some of the same names as this script
+    done < <(source "$SCRIPT_DIR/smoke-tests/lib/k8s-helpers.sh"; untraced_deployments)
+}
+
 # Single-cluster mode: apply the app config straight to the cluster's ArgoCD.
 # This is also the fallback if mgmt is unavailable.
 deploy_apps_single_mode() {
@@ -417,6 +444,9 @@ deploy_apps_multi_mode() {
     print_msg "$CYAN" "→ Waiting for dev/prod ArgoCD to deploy the apps..."
     [ "$deploy_dev" = true ] && { wait_for_cluster_apps "dev" 300 || true; }
     [ "$deploy_prod" = true ] && { wait_for_cluster_apps "prod" 300 || true; }
+
+    [ "$deploy_dev" = true ] && { restart_untraced_apps "dev" || true; }
+    [ "$deploy_prod" = true ] && { restart_untraced_apps "prod" || true; }
 
     print_msg "$GREEN" "✓ App config deployed via mgmt and applications synced"
     echo ""

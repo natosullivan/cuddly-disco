@@ -313,3 +313,14 @@ test_http_endpoint() {
         return 1
     fi
 }
+
+# List running apps that asked for auto-instrumentation but started without it,
+# as "<namespace> <deployment>". The pod's instance label is the Deployment name.
+# Usage: untraced_deployments
+untraced_deployments() {
+    kubectl get pods -A --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.metadata.namespace} {.metadata.labels.app\.kubernetes\.io/instance} deleted={.metadata.deletionTimestamp} {.metadata.annotations} {.spec.initContainers[*].name}{"\n"}{end}' |
+        { grep 'instrumentation.opentelemetry.io/inject-' || true; } |
+        { grep ' deleted= ' || true; } |
+        { grep -v 'opentelemetry-auto-instrumentation-' || true; } |
+        awk '{print $1, $2}' | sort -u
+}

@@ -3,6 +3,25 @@
 {{- if not .Values.name }}{{ fail "config.yaml: name is required" }}{{ end -}}
 {{- if not .Values.namespace }}{{ fail "config.yaml: namespace is required" }}{{ end -}}
 {{- if not .Values.environment }}{{ fail "environment parameter is required" }}{{ end -}}
+{{- if .Values.autoInstrumentation.enabled -}}
+{{- if not (has .Values.autoInstrumentation.language (list "nodejs" "python")) }}{{ fail "config.yaml: autoInstrumentation.language must be nodejs or python" }}{{ end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Helm values that switch on auto-instrumentation for one instance of the app.
+The OpenTelemetry Operator reads these annotations when a pod is created, injects
+the SDK, and turns the resource.opentelemetry.io ones into span attributes.
+All instances share one service.name, so branch traces sit beside main's in
+Honeycomb; the sampler keeps every trace where default_version is "false".
+Usage: include "app-config.instrumentationValues" (dict "root" . "version" "main" "default" "true")
+*/}}
+{{- define "app-config.instrumentationValues" -}}
+podAnnotations:
+  instrumentation.opentelemetry.io/inject-{{ .root.Values.autoInstrumentation.language }}: observability/default
+  resource.opentelemetry.io/service.name: {{ .root.Values.name }}
+  resource.opentelemetry.io/cuddly_disco.version: '{{ .version }}'
+  resource.opentelemetry.io/cuddly_disco.default_version: {{ .default | quote }}
 {{- end -}}
 
 {{/* Path to the app's Helm chart in the repo */}}

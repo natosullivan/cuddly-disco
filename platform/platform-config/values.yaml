@@ -5,3 +5,6 @@ repoURL: https://github.com/natosullivan/cuddly-disco.git
 
 otelAgent:
   chartVersion: 0.185.2
+
+otelOperator:
+  chartVersion: 0.132.0

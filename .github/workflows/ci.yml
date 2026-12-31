@@ -295,6 +295,13 @@ jobs:
             done
           done
 
+      - name: Lint and render platform-config
+        run: |
+          for env in dev prod; do
+            helm lint platform/platform-config --set environment="$env"
+            helm template platform/platform-config --set environment="$env" > /dev/null
+          done
+
       - name: Lint and render app-config for every registered app
         run: |
           helm lint platform/app-config
