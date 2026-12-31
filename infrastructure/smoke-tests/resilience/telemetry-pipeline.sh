@@ -83,11 +83,11 @@ use_stand_in() {
         k mgmt patch secret honeycomb-$e -n $NS --type=merge \
             -p '{"stringData":{"HONEYCOMB_ENDPOINT":"fake-honeycomb:4317","HONEYCOMB_INSECURE":"true"}}' >/dev/null
     done
-    restart_processors
+    restart_processors || { bad "the processors didn't start"; exit 1; }
 }
 restart_processors() {
     for e in dev prod; do k mgmt rollout restart deploy/otel-processor-$e -n $NS >/dev/null; done
-    for e in dev prod; do k mgmt rollout status deploy/otel-processor-$e -n $NS --timeout=120s >/dev/null; done
+    for e in dev prod; do k mgmt rollout status deploy/otel-processor-$e -n $NS --timeout=120s >/dev/null || return 1; done
 }
 cleanup() {
     section "Putting Honeycomb back"
