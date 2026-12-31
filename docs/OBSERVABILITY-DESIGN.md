@@ -1,6 +1,6 @@
 # Observability Design: Honeycomb + OpenTelemetry
 
-**Status:** Draft v5, design only (nothing deployed yet; prototype configs in `docs/observability-trial/`)
+**Status:** v6. Phases 2–4 built and tested on the clusters, with a stand-in for Honeycomb. App instrumentation (phase 5) not started
 **Date:** 2027-01-01
 
 **Changelog**
@@ -9,6 +9,7 @@
 - v3: layered ArgoCD and k3d; measured capacity; two-branch stack.
 - v4: updated for the merged platform layout (`apps/<app>/`, `platform/`, k3d only). Kafka, OpenTelemetry `tail_sampling`, traces only, and a central pipeline in mgmt are decided. Capacity re-measured. Failure behaviour (§5) and sampled counts (§6) tested in a throwaway pipeline.
 - v5: separate dev and prod pipelines that share only the Kafka broker. Ingest tier removed. Kept traces go through a second Kafka topic, which allows a replay of any period without repeats. Crash and outage tests re-run on this layout.
+- v6: pipeline built. Results from the real clusters (§5.1), measured memory (§7).
 
 ## 1. Goals
 
@@ -34,7 +35,7 @@
 | D7 | Honeycomb environments | Two: `dev` and `prod` | **Decided** |
 | D8 | mgmt runs a workload itself | Yes, as a documented platform exception (§4.2) | **Decided** |
 | D9 | Branches | `feature/observability`, then `feature/otel-instrumentation` on top | **Decided** |
-| D10 | Recovering lost traces | A replay job that skips spans already kept (§5.3) | Recommended |
+| D10 | Recovering lost traces | A replay job that skips spans already kept (§5.3) | **Decided** |
 
 ## 3. What this builds on
 
@@ -111,29 +112,28 @@ The rule is that mgmt hands out config, never runs an app, and isn't a single po
 
 ## 5. What survives a failure
 
-### 5.1 Trial results
+### 5.1 Test results
 
-Each environment had its own agent, topics and processor on one shared broker, running in plain Docker containers with a stand-in for Honeycomb. `decision_wait` was 10s. Unless noted, every trace was an error, so all should be kept.
+From `infrastructure/smoke-tests/resilience/telemetry-pipeline.sh`, run against dev, prod and mgmt with a stand-in for Honeycomb and `decision_wait` at 5s. Unless noted, every trace was an error, so all should be kept.
 
 | Test | Sent | Arrived | Repeats |
 |---|---:|---:|---:|
-| Processor killed (`kill -9`), run 1 | 1,500 | 1,001 | 0 |
+| Dev's processor killed (`kill -9`) | 1,500 | 1,267 | 0 |
 | ...then replayed | | **1,500** | **0** |
-| Processor killed, run 2 | 1,500 | 1,001 | 0 |
-| ...then replayed | | **1,500** | **0** |
-| Same with normal traffic, 10% kept | 6,000 | 392 | 0 |
-| ...then replayed | | **597** (about 600 expected) | **0** |
+| ...then replayed again | | **1,500** | **0** |
+| Prod during that crash | 600 | **600** | 0 |
+| Processor killed, normal traffic, 10% kept | 6,000 | 465 | 0 |
+| ...then replayed | | **560** | **0** |
 | Honeycomb down, processor killed meanwhile | 600 | **600** | 0 |
-| Kafka down, agent killed meanwhile | 600 | **600** | 0 |
-| Prod traffic while dev's processor is down | 300 | **300** | 0 |
+| mgmt stopped, then started again | 600 | **600** | 0 |
 
-Before the second topic existed, a clean stop also lost nothing (2,000 of 2,000).
+An earlier run of the same tests sent 15 traces twice after a crash, before any replay (§5.3). With no Honeycomb key, or a wrong one, kept traces wait in Kafka. The processor needs a restart to pick up a new key.
 
 ### 5.2 Why a crash loses traces
 
 The sampler holds every trace in memory for `decision_wait` before deciding. It accepts spans straight away, so Kafka is told they are done while they are still waiting. A crash loses the whole waiting room.
 
-**It is a window of time, not a percentage.** In the first trial, 83 of 500 was about 5 seconds of traffic at 17 traces a second. The runs above lost 10 seconds at 50 a second, which is about 500 traces. The same crash during an hour of traffic at that rate would lose the same 500 out of 180,000.
+**It is a window of time, not a percentage.** In the first trial, 83 of 500 was about 5 seconds of traffic at 17 traces a second. With a 10s wait at 50 traces a second, a crash lost about 500. With 5s it lost 233. The same crash during an hour of that traffic would lose the same 233 out of 180,000.
 
 | Option | Result |
 |---|---|
@@ -143,7 +143,7 @@ The sampler holds every trace in memory for `decision_wait` before deciding. It 
 | Rewind Kafka 10s automatically at startup | Worked in one run: 2,000 of 2,000, no repeats. Needs a custom collector image and only covers the last few seconds |
 | **Replay job** | **Chosen.** Covers any period and works with the stock collector |
 
-Start with a 5s wait and use the replay for the rest.
+The wait is 5s, and the replay covers the rest.
 
 ### 5.3 Replay without repeats
 
@@ -154,14 +154,14 @@ A Kubernetes Job takes an environment and a time window:
 3. If the rest of a trace was kept, send its missing spans straight to `sampled_spans` with the same `SampleRate`.
 4. Send everything else back through `otlp_spans`, marked as replayed, so the sampler judges it.
 
-- **The window can be generous.** The trial replayed from before the test started, not just the crash.
+- **The window can be generous.** The tests replay 5 minutes to recover 5 seconds.
 - **It is safe to run twice.** A second run found nothing new to send for error traffic. For normal traffic it sends the unkept 90% round again, and they are dropped again, because the 10% choice depends only on the trace ID.
-- **It fixes half-finished traces.** The one trace cut in two by each crash was completed.
-- **Limits:** the window can't go back further than Kafka's retention, and must end at least `decision_wait` ago, or spans still waiting would be sent twice. For the same reason, let one replay finish being sampled before starting another. The finished job should check both.
+- **It fixes half-finished traces.** In the Docker trial, the one trace each crash cut in two was completed.
+- **Limits:** the window can't go back further than Kafka's 24h retention. The job waits for the sampler to catch up before it starts and again before it finishes, and only one can run per environment, because spans still being decided would look lost.
 
-**Where a repeat is still possible.** The export step tells Kafka a trace is done just after Honeycomb accepts it. A crash in between sends it again. With the default 1s commit interval that repeated 60 traces in one run. At 100ms there were none in four crashes. It can't be ruled out completely, and I found nothing saying Honeycomb removes duplicates.
+**Where a repeat is still possible.** The export step tells Kafka a trace is done just after Honeycomb accepts it. A crash in between sends it again. The interval is set to 100ms, the lowest the collector allows. Across four crashes during traffic on the clusters, one repeated 15 traces and three repeated none. It can't be ruled out completely, and I found nothing saying Honeycomb removes duplicates.
 
-Prototype: `docs/observability-trial/replay.py`.
+Run it with `platform/observability/replay/replay.sh dev 15m`. Add `--dry-run` to only count what's missing.
 
 ### 5.4 Who covers what
 
@@ -175,7 +175,7 @@ Prototype: `docs/observability-trial/replay.py`.
 | One environment's processor breaks | Separate processors | The other environment is unaffected |
 | Kafka's volume is lost | Nothing | Everything unread, for **both** environments. This is the cost of sharing |
 
-A crash needs someone to notice it. Phase 4 adds a check that compares processor restarts with replays.
+A crash needs someone to notice it. That check isn't built yet: for now, look for processor restarts.
 
 ## 6. Sampling and correct counts
 
@@ -209,7 +209,7 @@ transform:
 | 40,000 normal, first layout | 4,205 | 42,050 (5% high) |
 | 40,000 normal, current layout | 4,000 | 40,000 (exact) |
 
-Weighted counts are estimates, so a small error is normal. The 5% didn't come back on the current layout. Phase 3 checks counts against Honeycomb itself.
+On the clusters, runs of 5,000 to 6,000 came out 3% high to 8% low, and a run of 60,000 kept 9.95%. The sampler's own hash predicts those exact numbers, so the gap is chance: weighted counts are estimates, and small samples are noisy. Still to check against Honeycomb itself.
 
 **Also needed:**
 - Apps don't sample (`parentbased_always_on`), or the rate would be wrong twice over.
@@ -218,21 +218,20 @@ Weighted counts are estimates, so a small error is normal. The 5% didn't come ba
 
 ## 7. Capacity: one Kafka cluster or two
 
-### 7.1 Measured now
+### 7.1 Measured
 
-From `infrastructure/benchmarks/20261226-081557-k3d-k8s1.37-layered-argocd.md`, all three clusters running, no branch deployments:
+From `infrastructure/benchmarks/`, all three clusters running, no branch deployments:
 
-| | Memory used |
-|---|---:|
-| dev | 1,703 MiB |
-| prod | 1,681 MiB |
-| mgmt | 1,089 MiB |
-| Docker and WSL itself (approx.) | 580 MiB |
-| **Total** | **5,053 MiB of 11,872 MiB** |
+| | Before (26 Dec) | With the pipeline (1 Jan) |
+|---|---:|---:|
+| dev | 1,703 MiB | 2,241 MiB |
+| prod | 1,681 MiB | 2,043 MiB |
+| mgmt | 1,089 MiB | 2,682 MiB |
+| Docker and WSL itself (approx.) | 580 MiB | 580 MiB |
+| **Total of 11,872 MiB** | **5,053 MiB** | **7,546 MiB** |
+| **Free** | **~6.7 GiB** | **~4.2 GiB** |
 
-CPU isn't a constraint: under 1 of 8 cores.
-
-Trial memory at about 3,000 spans a second: Kafka 453 MiB with a 512 MiB heap, processor 94 MiB, agent 65 MiB.
+The pipeline's own pods use about 1.6 GiB. The rest of the increase is ArgoCD and the k3s nodes doing more, measured soon after the failure tests. CPU isn't a constraint: about 1 of 8 cores.
 
 ### 7.2 Memory limits
 
@@ -246,39 +245,37 @@ Trial memory at about 3,000 spans a second: Kafka 453 MiB with a 512 MiB heap, p
 
 ### 7.3 What's left for other experiments
 
-| | Shared Kafka | One per environment |
+| | Shared Kafka (built) | One per environment (estimate) |
 |---|---:|---:|
-| Expected use (trial figures, Strimzi estimated at 300 MiB) | ~1.1 GiB | ~1.8 GiB |
-| Left over on a normal day | **~5.6 GiB** | **~4.9 GiB** |
-| Left over if everything hits its limit | **~3.3 GiB** | **~1.4 GiB** |
-| Another k3d cluster (1.1–1.7 GiB) in the worst case | Yes | At best a bare one |
+| Free on a normal day | **~4.2 GiB** | **~3.3 GiB** |
+| Free if every part of the pipeline hits its limit | **~2.4 GiB** | **~0.6 GiB** |
+| Another k3d cluster (1.1–1.7 GiB) in the worst case | Yes | No |
 
-**Recommendation: share one Kafka for now.** A second broker and operator would take about 1.9 GiB of the worst-case room. It does fit on a normal day, so it could be switched on for a demo with the other experiments stopped.
+The earlier estimate for a normal day was 5.6 GiB, so the pipeline costs more than expected. **Sharing one Kafka is still the right call for now.**
 
 **Raising WSL's memory cap isn't free room.** The laptop has 24 GB, and Windows had only 2.7 GB free with the clusters and trial running. Going from the current ~12 GB cap to 16 GB would mean closing things on the Windows side.
-
-Not measured yet: Strimzi's own use, and everything running as pods. Re-run `measure-footprint.sh` after phases 3 and 5.
 
 ## 8. Changes by area
 
 ```
 platform/
-  app-config/                    # existing
+  app-config/                    # existing: team apps
+  platform-config/               # agent Application for dev and prod
   appsets/
     app-config.yaml              # existing
-    platform-config.yaml         # NEW: agent Applications for dev and prod
-    observability-central.yaml   # NEW: Kafka and both processors, deployed to mgmt itself
-  observability/                 # NEW
+    platform-config.yaml         # puts platform-config on dev and prod
+    observability-central.yaml   # Strimzi, Kafka and both processors, in mgmt itself
+  observability/
     agent/values{,-dev,-prod}.yaml
     processor/values{,-dev,-prod}.yaml
-    kafka/                       # Strimzi values, Kafka + KafkaNodePool, topics per env
-    replay/                      # replay job
-apps/{frontend,backend}/chart/templates/deployment.yaml   # OTEL_* env
+    kafka/                       # broker, topics, Strimzi values
+    replay/                      # replay.sh and the script it runs as a Job
+infrastructure/smoke-tests/resilience/telemetry-pipeline.sh   # failure tests
 ```
 
 - **ArgoCD:** collectors use the upstream chart plus values files from this repo (multi-source Applications). `app-config` assumes a chart in the repo and branch deployments, so agents get their own ApplicationSet.
-- **Sync order in mgmt:** Strimzi, then Kafka and the topics, then the processors.
-- **`deploy-clusters.sh`** only applies `app-config.yaml` today. It needs to apply the two new files too, with the same `--git-revision` handling.
+- **Sync order in mgmt:** any order works. Kafka retries until Strimzi is ready, and the processors wait for the topics.
+- **`deploy-clusters.sh`** applies the two new files too, with the same `--git-revision` handling.
 - **Terraform:** `infrastructure/mgmt` creates the Honeycomb Secrets from `TF_VAR_honeycomb_api_key_dev` and `_prod`. `infrastructure/modules/istio` adds the tracing provider. The `otel-gateway` Service from v3 is dropped: with Kind gone there is only one hostname, so it goes in the agent's values as the Kafka address.
 - **Istio gateway:** an `opentelemetry` provider in istiod's `meshConfig` pointing at the local agent, plus a `Telemetry` resource that also records the `X-Version` header. The gateway starts each trace.
 
@@ -303,7 +300,7 @@ OTEL_TRACES_SAMPLER: parentbased_always_on
 
 | Phase | Branch | Scope | Done when |
 |---|---|---|---|
-| 1 | observability | One collector in `localdev`, fed by `telemetrygen` | Test traces show in Honeycomb |
+| 1 | observability | One collector in `localdev`, fed by `telemetrygen` | Skipped: went straight to the real clusters |
 | 2 | observability | Gateway tracing | Real gateway spans show, with `X-Version` |
 | 3 | observability | Agents, Kafka and per-environment processors through ArgoCD; secrets; env in charts | dev and prod land in the right place; each sampling policy checked; Honeycomb's count is within a few percent of what was sent |
 | 4 | observability | Replay job, and failure tests on the real clusters | The tests below pass |
@@ -327,8 +324,9 @@ OTEL_TRACES_SAMPLER: parentbased_always_on
 - **Shared broker:** a flood from dev can slow prod or fill the disk. A size cap per topic limits the damage, and Kafka quotas can be added.
 - **Single broker:** losing its volume loses unread spans and the replay window for both environments. Accepted for a laptop.
 - **Kafka is reachable from dev and prod, unencrypted and without a login.** Fine on a local Docker network; a real setup needs TLS and per-environment users.
-- **Export speed:** traces go to Honeycomb without batching, so that Kafka only marks them done once accepted. The trial's stand-in was local; Honeycomb's round trip is longer, so phase 3 checks that export keeps up.
-- **Cross-cluster Kafka isn't proven yet.** The trial ran on one Docker network, without Strimzi's NodePort listener. Phase 3 starts there.
+- **Export speed:** traces go to Honeycomb without batching, so that Kafka only marks them done once accepted. The trial's stand-in was local; Honeycomb's round trip is longer, so this needs checking once there is a real key.
+- **Clean install not tested yet.** The Terraform state for the current clusters was gone, so the Istio and namespace changes were applied by hand. The Terraform validates but hasn't been run from scratch.
+- **mgmt's ArgoCD needs more memory.** Its controller ran out at 512 MiB once it also managed the pipeline. The limit is now 1 GiB.
 - **Sampler features move quickly.** The count fix relies on a feature gate, so pin versions and test.
 - **Next.js 14's instrumentation hook is experimental.** Fall back to `@opentelemetry/sdk-node` if needed.
 

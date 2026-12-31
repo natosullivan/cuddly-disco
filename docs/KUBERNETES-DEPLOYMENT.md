@@ -243,6 +243,30 @@ branch deployments with `X-Version` header routing (dev only), and why deletes d
 
 ---
 
+### Telemetry Pipeline
+
+Multi-cluster mode also deploys the telemetry pipeline: an OpenTelemetry agent on dev and
+prod, and Kafka plus one processor per environment on mgmt. To send traces to Honeycomb, set an
+ingest key for each Honeycomb environment before deploying:
+
+```bash
+export TF_VAR_honeycomb_api_key_dev=...
+export TF_VAR_honeycomb_api_key_prod=...
+./infrastructure/deploy-clusters.sh
+```
+
+Without keys everything still runs, and the traces that would be sent wait in Kafka for up to 24 hours.
+
+```bash
+# Test what survives a crash or an outage (uses a stand-in for Honeycomb, takes about 12 minutes)
+./infrastructure/smoke-tests/resilience/telemetry-pipeline.sh
+
+# Bring back traces lost in the last 15 minutes, without repeating any
+./platform/observability/replay/replay.sh dev 15m
+```
+
+See [Observability Design](./OBSERVABILITY-DESIGN.md) for how it works.
+
 ## Accessing Services
 
 ### Frontend
