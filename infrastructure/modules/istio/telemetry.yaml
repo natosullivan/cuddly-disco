@@ -1,0 +1,14 @@
+apiVersion: telemetry.istio.io/v1
+kind: Telemetry
+metadata:
+  name: gateway-tracing
+  namespace: istio-system
+spec:
+  tracing:
+  - providers:
+    - name: otel-agent
+    randomSamplingPercentage: 100
+    customTags:
+      x_version:
+        header:
+          name: X-Version

@@ -69,6 +69,17 @@ resource "helm_release" "istiod" {
     replicaCount     = var.istiod_replicas
     autoscaleEnabled = var.istiod_autoscale_enabled
     resources        = var.istiod_resources
+    # Where the gateway sends traces: the OpenTelemetry agent in this cluster
+    # (platform/observability/agent). Turned on by the Telemetry resource below.
+    meshConfig = {
+      extensionProviders = [{
+        name = "otel-agent"
+        opentelemetry = {
+          service = "otel-agent.observability.svc.cluster.local"
+          port    = 4317
+        }
+      }]
+    }
   })]
 
   depends_on = [helm_release.istio_base]
@@ -76,6 +87,23 @@ resource "helm_release" "istiod" {
   wait          = true
   wait_for_jobs = true
   timeout       = 600
+}
+
+# Trace every gateway request. Sampling happens later, in the pipeline. The
+# X-Version header is recorded so branch deployment traffic can be kept.
+resource "null_resource" "gateway_tracing" {
+  provisioner "local-exec" {
+    command = "kubectl apply -f ${path.module}/telemetry.yaml"
+    environment = {
+      KUBECONFIG = var.kubeconfig_path
+    }
+  }
+
+  depends_on = [helm_release.istiod]
+
+  triggers = {
+    manifest = filesha256("${path.module}/telemetry.yaml")
+  }
 }
 
 # Create Gateway manifest file

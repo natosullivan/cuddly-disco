@@ -1,0 +1,35 @@
+# Creates the topics on every sync, and updates their settings if they changed.
+#   <env>.otlp_spans     every span the agents send
+#   <env>.sampled_spans  full spans of the traces the sampler kept. Queue for
+#                        Honeycomb, and the list the replay job skips, so keep it
+#                        at least as long as otlp_spans
+# retention.bytes is per partition (6 partitions: 1.5 GiB per topic at most).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: telemetry-topics
+  namespace: observability
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 20
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+      - name: topics
+        image: quay.io/strimzi/kafka:1.4.0-kafka-4.3.2
+        command: [/bin/bash, -ec]
+        args:
+        - |
+          B="--bootstrap-server telemetry-kafka-bootstrap:9092"
+          for env in dev prod; do for t in otlp_spans sampled_spans; do
+            bin/kafka-topics.sh $B --create --if-not-exists --topic $env.$t --partitions 6 --replication-factor 1
+            bin/kafka-configs.sh $B --alter --entity-type topics --entity-name $env.$t \
+              --add-config retention.ms=86400000,retention.bytes=268435456,segment.bytes=67108864
+          done; done
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits: { memory: 512Mi }

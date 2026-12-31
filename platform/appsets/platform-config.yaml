@@ -1,0 +1,43 @@
+# Runs on mgmt. Puts the ArgoCD config for platform components (the OpenTelemetry
+# agent) onto dev and prod, whose own ArgoCD deploys them. Same layering and
+# delete safety as app-config.yaml; separate because these use upstream charts and
+# have no branch deployments.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: platform-config
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  syncPolicy:
+    preserveResourcesOnDeletion: true
+  generators:
+  - list:
+      elements:
+      - environment: dev
+      - environment: prod
+  template:
+    metadata:
+      name: 'platform-{{ .environment }}'
+      labels:
+        cuddly-disco.ai/environment: '{{ .environment }}'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/natosullivan/cuddly-disco.git
+        targetRevision: HEAD
+        path: platform/platform-config
+        helm:
+          parameters:
+          - name: environment
+            value: '{{ .environment }}'
+          - name: gitRevision
+            value: HEAD
+      destination:
+        name: '{{ .environment }}'
+        namespace: argocd
+      syncPolicy:
+        automated:
+          prune: false
+          selfHeal: true

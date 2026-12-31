@@ -1,0 +1,6 @@
+fullnameOverride: otel-processor-dev
+extraEnvs:
+- { name: ENVIRONMENT, value: dev }
+# Created by Terraform (infrastructure/mgmt). Without it, kept traces wait in Kafka.
+extraEnvsFrom:
+- secretRef: { name: honeycomb-dev, optional: true }

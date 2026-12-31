@@ -1,0 +1,100 @@
+# Processor: one per environment, both in mgmt. Two pipelines in one pod:
+#   sample:  <env>.otlp_spans    -> tail sampling -> <env>.sampled_spans
+#   export:  <env>.sampled_spans -> Honeycomb
+# Kafka only marks a kept trace as read once Honeycomb has accepted it, so kept
+# traces wait in Kafka while Honeycomb is unreachable.
+mode: deployment
+replicaCount: 1
+rollout:
+  strategy: Recreate      # two at once would split traces between them
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: 0.167.0            # pinned: the SampleRate fix relies on a feature gate
+command:
+  extraArgs: [--feature-gates=processor.tailsamplingprocessor.recordpolicy]
+service:
+  enabled: false
+ports:
+  otlp: { enabled: false }
+  otlp-http: { enabled: false }
+  jaeger-compact: { enabled: false }
+  jaeger-thrift: { enabled: false }
+  jaeger-grpc: { enabled: false }
+  zipkin: { enabled: false }
+# ENVIRONMENT, and the Secret with HONEYCOMB_API_KEY, are set in values-<env>.yaml
+resources:
+  requests: { cpu: 50m, memory: 128Mi }
+  limits: { memory: 512Mi }
+config:
+  receivers:
+    otlp: null
+    jaeger: null
+    prometheus: null
+    zipkin: null
+    kafka/raw:
+      brokers: ["telemetry-kafka-bootstrap:9092"]
+      group_id: "sample-${env:ENVIRONMENT}"
+      initial_offset: earliest
+      session_timeout: 10s
+      heartbeat_interval: 3s
+      traces: { topics: ["${env:ENVIRONMENT}.otlp_spans"] }
+    kafka/sampled:
+      brokers: ["telemetry-kafka-bootstrap:9092"]
+      group_id: "export-${env:ENVIRONMENT}"
+      initial_offset: earliest
+      session_timeout: 10s
+      heartbeat_interval: 3s
+      autocommit: { enable: true, interval: 100ms }   # a crash can repeat at most this much
+      message_marking: { after: true }
+      error_backoff: { enabled: true, initial_interval: 1s, max_interval: 10s, max_elapsed_time: 0s }
+      traces: { topics: ["${env:ENVIRONMENT}.sampled_spans"] }
+  processors:
+    batch: null
+    memory_limiter: { check_interval: 1s, limit_mib: 400, spike_limit_mib: 100 }
+    tail_sampling:
+      decision_wait: 5s      # a crash loses this much, until it's replayed
+      num_traces: 50000
+      decision_cache: { sampled_cache_size: 200000, non_sampled_cache_size: 200000 }
+      policies:
+      - { name: errors, type: status_code, status_code: { status_codes: [ERROR] } }
+      - { name: slow, type: latency, latency: { threshold_ms: 500 } }
+      - name: branch         # text, not boolean: it comes from OTEL_RESOURCE_ATTRIBUTES
+        type: string_attribute
+        string_attribute: { key: cuddly_disco.default_version, values: ["false"] }
+      - name: branch-gateway # the gateway records the X-Version header
+        type: string_attribute
+        string_attribute: { key: x_version, values: [".+"], enabled_regex_matching: true }
+      - { name: baseline, type: probabilistic, probabilistic: { sampling_percentage: 10 } }
+    # Honeycomb multiplies counts by SampleRate. Only baseline traces are sampled down.
+    transform/sample_rate:
+      trace_statements:
+      - context: span
+        statements:
+        - set(attributes["SampleRate"], 10) where instrumentation_scope.attributes["tailsampling.policy"] == "baseline"
+  exporters:
+    debug: null
+    kafka:
+      brokers: ["telemetry-kafka-bootstrap:9092"]
+      partition_traces_by_id: true
+      traces: { topic: "${env:ENVIRONMENT}.sampled_spans" }
+      producer: { required_acks: -1 }
+      retry_on_failure: { max_interval: 10s, max_elapsed_time: 0s }
+    otlp/honeycomb:
+      # The Secret can override the endpoint, so the failure tests can use a stand-in
+      endpoint: "${env:HONEYCOMB_ENDPOINT:-api.honeycomb.io:443}"
+      tls: { insecure: "${env:HONEYCOMB_INSECURE:-false}" }
+      headers: { x-honeycomb-team: "${env:HONEYCOMB_API_KEY:-not-set}" }
+      retry_on_failure: { max_interval: 10s, max_elapsed_time: 0s }
+      sending_queue: { enabled: false }   # Kafka is the queue
+  service:
+    pipelines:
+      logs: null
+      metrics: null
+      traces: null
+      traces/sample:
+        receivers: [kafka/raw]
+        processors: [memory_limiter, tail_sampling, transform/sample_rate]
+        exporters: [kafka]
+      traces/export:
+        receivers: [kafka/sampled]
+        exporters: [otlp/honeycomb]

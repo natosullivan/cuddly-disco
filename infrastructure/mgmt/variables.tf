@@ -25,3 +25,17 @@ variable "extra_port_mappings" {
     }
   ]
 }
+
+variable "honeycomb_api_key_dev" {
+  description = "Honeycomb ingest key for the dev environment. Set with TF_VAR_honeycomb_api_key_dev. If empty, the secret isn't created and kept traces wait in Kafka."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "honeycomb_api_key_prod" {
+  description = "Honeycomb ingest key for the prod environment. Set with TF_VAR_honeycomb_api_key_prod. If empty, the secret isn't created and kept traces wait in Kafka."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
