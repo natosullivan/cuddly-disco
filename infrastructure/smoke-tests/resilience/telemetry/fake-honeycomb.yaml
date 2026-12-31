@@ -1,0 +1,54 @@
+# Stands in for Honeycomb during telemetry-pipeline.sh: accepts spans and writes
+# them to a file the test can count. Removed when the test ends.
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: fake-honeycomb, namespace: observability }
+data:
+  config.yaml: |
+    receivers: { otlp: { protocols: { grpc: { endpoint: 0.0.0.0:4317 } } } }
+    exporters: { file: { path: /out/spans.json, append: true } }
+    service: { pipelines: { traces: { receivers: [otlp], exporters: [file] } } }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: fake-honeycomb, namespace: observability }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: fake-honeycomb } }
+  template:
+    metadata: { labels: { app: fake-honeycomb } }
+    spec:
+      terminationGracePeriodSeconds: 5
+      containers:
+      - name: collector
+        image: otel/opentelemetry-collector-contrib:0.167.0
+        args: [--config=/conf/config.yaml]
+        securityContext: { runAsUser: 0 }
+        volumeMounts: [{ name: conf, mountPath: /conf }, { name: out, mountPath: /out }]
+      volumes:
+      - { name: conf, configMap: { name: fake-honeycomb } }
+      # On the node, so it survives the outage test and an mgmt restart
+      - { name: out, hostPath: { path: /var/lib/fake-honeycomb, type: DirectoryOrCreate } }
+---
+# Separate, so results can be counted while the stand-in is down
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: fake-honeycomb-count, namespace: observability }
+spec:
+  selector: { matchLabels: { app: fake-honeycomb-count } }
+  template:
+    metadata: { labels: { app: fake-honeycomb-count } }
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: count
+        image: python:3.11-slim
+        command: [sleep, infinity]
+        volumeMounts: [{ name: out, mountPath: /out }]
+      volumes:
+      - { name: out, hostPath: { path: /var/lib/fake-honeycomb, type: DirectoryOrCreate } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: fake-honeycomb, namespace: observability }
+spec: { selector: { app: fake-honeycomb }, ports: [{ port: 4317 }] }

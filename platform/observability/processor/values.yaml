@@ -44,7 +44,7 @@ config:
       initial_offset: earliest
       session_timeout: 10s
       heartbeat_interval: 3s
-      autocommit: { enable: true, interval: 100ms }   # a crash can repeat at most this much
+      autocommit: { enable: true, interval: 20ms }    # a crash repeats what was sent since the last commit
       message_marking: { after: true }
       error_backoff: { enabled: true, initial_interval: 1s, max_interval: 10s, max_elapsed_time: 0s }
       traces: { topics: ["${env:ENVIRONMENT}.sampled_spans"] }
