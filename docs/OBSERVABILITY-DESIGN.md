@@ -1,6 +1,6 @@
 # Observability Design: Honeycomb + OpenTelemetry
 
-**Status:** v6. Phases 2–4 built and tested on the clusters, with a stand-in for Honeycomb. App instrumentation (phase 5) not started
+**Status:** v6. Phases 2–4 built, installed from scratch and sending gateway traces to Honeycomb. The failure tests use a stand-in for Honeycomb. App instrumentation (phase 5) is the next branch
 **Date:** 2027-01-01
 
 **Changelog**
@@ -312,10 +312,8 @@ infrastructure/smoke-tests/resilience/telemetry-pipeline.sh   # failure tests
 - **Single broker:** losing its volume loses unread spans and the replay window for both environments. Accepted for a laptop.
 - **Kafka is reachable from dev and prod, unencrypted and without a login.** Fine on a local Docker network; a real setup needs TLS and per-environment users.
 - **Export speed:** traces go to Honeycomb without batching, so that Kafka only marks them done once accepted. The trial's stand-in was local; Honeycomb's round trip is longer, so this needs checking once there is a real key.
-- **Clean install not tested yet.** The Terraform state for the current clusters was gone, so the Istio and namespace changes were applied by hand. The Terraform validates but hasn't been run from scratch.
 - **mgmt's ArgoCD needs more memory.** Its controller ran out at 512 MiB once it also managed the pipeline. The limit is now 1 GiB.
 - **Sampler features move quickly.** The count fix relies on a feature gate, so pin versions and test.
-- **Next.js 14's instrumentation hook is experimental.** Fall back to `@opentelemetry/sdk-node` if needed.
 
 ## Sources
 
