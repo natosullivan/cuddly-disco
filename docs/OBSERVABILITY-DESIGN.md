@@ -314,7 +314,9 @@ Tested on dev and prod on 1 January 2027, with one page view at a time:
 | dev, branch | 40 | 40 | 40 |
 | prod | 100 | 100 | 4 slow, and 7 of the other 96 (7%) |
 
-**Cost:** in dev, where the frontend is limited to a tenth of a CPU, tracing cut it from 3.7 to 3.0 page views a second with three users at once. With ten at once it fails its health checks and restarts, with or without tracing.
+**Memory:** about 190 MiB in total: the operators use about 90, and the four app pods grew by about 100. The laptop had 3.2 GiB free afterwards, down from 4.2, but most of that drop is the k3s nodes growing over an afternoon of load and failure tests, not tracing.
+
+**CPU:** in dev, where the frontend is limited to a tenth of a CPU, tracing cut it from 3.7 to 3.0 page views a second with three users at once. With ten at once it fails its health checks and restarts, with or without tracing.
 
 ## 9. Plan
 
