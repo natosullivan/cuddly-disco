@@ -1,6 +1,6 @@
 # Observability Design: Honeycomb + OpenTelemetry
 
-**Status:** v6. Phases 2–4 built, installed from scratch and sending gateway traces to Honeycomb. The failure tests use a stand-in for Honeycomb. App instrumentation (phase 5) is the next branch
+**Status:** v6. Phases 2–4 built, installed from scratch and sending traces to Honeycomb. Phase 5 traces the frontend and backend, switched on in each app's `config.yaml`. The failure tests use a stand-in for Honeycomb
 **Date:** 2027-01-01
 
 **Changelog**
@@ -10,6 +10,7 @@
 - v4: updated for the merged platform layout (`apps/<app>/`, `platform/`, k3d only). Kafka, OpenTelemetry `tail_sampling`, traces only, and a central pipeline in mgmt are decided. Capacity re-measured. Failure behaviour (§5) and sampled counts (§6) tested in a throwaway pipeline.
 - v5: separate dev and prod pipelines that share only the Kafka broker. Ingest tier removed. Kept traces go through a second Kafka topic, which allows a replay of any period without repeats. Crash and outage tests re-run on this layout.
 - v6: pipeline built. Results from the real clusters (§5.1), measured memory (§7).
+- v7: app auto-instrumentation (§8.1).
 
 ## 1. Goals
 
@@ -260,13 +261,14 @@ The earlier estimate for a normal day was 5.6 GiB, so the pipeline costs more th
 ```
 platform/
   app-config/                    # existing: team apps
-  platform-config/               # agent Application for dev and prod
+  platform-config/               # agent and operator Applications for dev and prod
   appsets/
     app-config.yaml              # existing
     platform-config.yaml         # puts platform-config on dev and prod
     observability-central.yaml   # Strimzi, Kafka and both processors, in mgmt itself
   observability/
     agent/values{,-dev,-prod}.yaml
+    operator/values.yaml         # OpenTelemetry Operator, and the settings every app gets
     processor/values{,-dev,-prod}.yaml
     kafka/                       # broker, topics, Strimzi values
     replay/                      # replay.sh and the script it runs as a Job
@@ -279,9 +281,36 @@ infrastructure/smoke-tests/resilience/telemetry-pipeline.sh   # failure tests
 - **Terraform:** `infrastructure/mgmt` creates the Honeycomb Secrets from `TF_VAR_honeycomb_api_key_dev` and `_prod`. `infrastructure/modules/istio` adds the tracing provider. The `otel-gateway` Service from v3 is dropped: with Kind gone there is only one hostname, so it goes in the agent's values as the Kafka address.
 - **Istio gateway:** an `opentelemetry` provider in istiod's `meshConfig` pointing at the local agent, plus a `Telemetry` resource that also records the `X-Version` header. The gateway starts each trace.
 
-**Apps:** nothing changes in the apps or their charts here. Tracing is switched on per app in its platform definition (`config.yaml`), in the next branch.
-
 **Honeycomb:** one dataset per service. Branch deployments share their app's dataset and are filtered by `cuddly_disco.version`. The free plan allows 20M events a month.
+
+### 8.1 Auto-instrumentation
+
+An app turns it on in its platform definition, `apps/<app>/config.yaml`:
+
+```yaml
+autoInstrumentation:
+  enabled: true
+  language: nodejs     # or python
+```
+
+`platform/app-config` turns that into pod annotations, and the OpenTelemetry Operator on dev and prod injects the SDK when the pod starts. App code and images don't change. How to use it is in [Platform Apps](./PLATFORM-APPS.md#auto-instrumentation).
+
+- **What a page view looks like:** 14 spans. Two from the gateway, 11 from the frontend (Next.js adds its own detail) and one from the backend.
+- **Branch traffic:** the platform sets `cuddly_disco.default_version` to `"false"` on branch pods, which the `branch` policy keeps.
+- **Health probes are dropped.** Python's are excluded in the SDK (`OTEL_PYTHON_FLASK_EXCLUDED_URLS`). Node.js has no such setting, so the sampler has a `drop` policy for `/api/health`.
+- **One set of SDK settings for all apps:** sampling off, traces only, HTTP to the local agent.
+- **The webhook certificate** comes from the chart rather than cert-manager, to save memory. The chart makes a new one on every render, so ArgoCD is told to ignore changes to it.
+- **A pod created while the operator is down isn't traced** until it restarts. The alternative, refusing to start it, would let a tracing problem take the apps down.
+
+Tested on dev and prod on 1 January 2027, with one page view at a time:
+
+| Traffic | Sent | Complete, gateway to backend | Kept |
+|---|---:|---:|---|
+| dev, main | 300 | 300 | 24 slow, and 28 of the other 276 (10%) |
+| dev, branch | 40 | 40 | 40 |
+| prod | 100 | 100 | 4 slow, and 7 of the other 96 (7%) |
+
+**Cost:** in dev, where the frontend is limited to a tenth of a CPU, tracing cut it from 3.7 to 3.0 page views a second with three users at once. With ten at once it fails its health checks and restarts, with or without tracing.
 
 ## 9. Plan
 
