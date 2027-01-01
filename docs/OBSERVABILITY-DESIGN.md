@@ -114,20 +114,20 @@ The rule is that mgmt hands out config, never runs an app, and isn't a single po
 
 ### 5.1 Test results
 
-From `infrastructure/smoke-tests/resilience/telemetry-pipeline.sh`, run against dev, prod and mgmt with a stand-in for Honeycomb and `decision_wait` at 5s. Unless noted, every trace was an error, so all should be kept.
+From `infrastructure/smoke-tests/resilience/telemetry-pipeline.sh`, run against dev, prod and mgmt with `decision_wait` at 5s and a stand-in for Honeycomb that takes 200ms to answer, like the real one from Sydney. Unless noted, every trace was an error, so all should be kept.
 
 | Test | Sent | Arrived | Repeats |
 |---|---:|---:|---:|
-| Dev's processor killed (`kill -9`) | 1,500 | 1,267 | 0 |
-| ...then replayed | | **1,500** | **0** |
-| ...then replayed again | | **1,500** | **0** |
+| Dev's processor killed (`kill -9`) | 1,500 | 1,233 | 17 |
+| ...then replayed | | **1,500** | **no more** |
+| ...then replayed again | | **1,500** | **no more** |
 | Prod during that crash | 600 | **600** | 0 |
-| Processor killed, normal traffic, 10% kept | 6,000 | 465 | 0 |
-| ...then replayed | | **560** | **0** |
+| Processor killed, normal traffic, 10% kept | 6,000 | 499 | 0 |
+| ...then replayed | | **606** | **0** |
 | Honeycomb down, processor killed meanwhile | 600 | **600** | 0 |
 | mgmt stopped, then started again | 600 | **600** | 0 |
 
-An earlier run of the same tests sent 15 traces twice after a crash, before any replay (§5.3). With no Honeycomb key, or a wrong one, kept traces wait in Kafka. The processor needs a restart to pick up a new key.
+The 17 repeats came from the crash itself, before any replay (§5.3). With no Honeycomb key, or a wrong one, kept traces wait in Kafka. The processor needs a restart to pick up a new key.
 
 ### 5.2 Why a crash loses traces
 
@@ -159,7 +159,10 @@ A Kubernetes Job takes an environment and a time window:
 - **It fixes half-finished traces.** In the Docker trial, the one trace each crash cut in two was completed.
 - **Limits:** the window can't go back further than Kafka's 24h retention. The job waits for the sampler to catch up before it starts and again before it finishes, and only one can run per environment, because spans still being decided would look lost.
 
-**Where a repeat is still possible.** The export step tells Kafka a trace is done just after Honeycomb accepts it. A crash in between sends it again. The interval is set to 100ms, the lowest the collector allows. Across four crashes during traffic on the clusters, one repeated 15 traces and three repeated none. It can't be ruled out completely, and I found nothing saying Honeycomb removes duplicates.
+**Where a repeat is still possible.** The export step tells Kafka a trace is done just after Honeycomb accepts it. A crash in between sends it again. It can't be ruled out completely, and I found nothing saying Honeycomb removes duplicates, so the aim is to keep it small:
+
+- Progress is saved every 100ms, the lowest the collector allows, and each fetch is kept to a message or two.
+- **Each message holds up to 50 spans.** At 200, one crash repeated 67 three-span traces, which is exactly one message. At 50, one repeated 17, again one message. Smaller messages would repeat less but send slower.
 
 Run it with `platform/observability/replay/replay.sh dev 15m`. Add `--dry-run` to only count what's missing.
 
@@ -311,7 +314,7 @@ infrastructure/smoke-tests/resilience/telemetry-pipeline.sh   # failure tests
 - **Shared broker:** a flood from dev can slow prod or fill the disk. A size cap per topic limits the damage, and Kafka quotas can be added.
 - **Single broker:** losing its volume loses unread spans and the replay window for both environments. Accepted for a laptop.
 - **Kafka is reachable from dev and prod, unencrypted and without a login.** Fine on a local Docker network; a real setup needs TLS and per-environment users.
-- **Export speed:** traces go to Honeycomb without batching, so that Kafka only marks them done once accepted. The trial's stand-in was local; Honeycomb's round trip is longer, so this needs checking once there is a real key.
+- **Export speed:** each Kafka partition sends one message per round trip to Honeycomb, about 200ms from Sydney. Messages used to hold about one span each, and a burst of real traffic queued up at around 6 spans a second. With up to 50 spans in each, six partitions allow about 1,500 a second in theory. The same delay is now part of the failure tests. Nothing is lost when it falls behind: spans wait in Kafka.
 - **mgmt's ArgoCD needs more memory.** Its controller ran out at 512 MiB once it also managed the pipeline. The limit is now 1 GiB.
 - **Sampler features move quickly.** The count fix relies on a feature gate, so pin versions and test.
 
