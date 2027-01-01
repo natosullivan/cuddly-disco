@@ -47,9 +47,14 @@ config:
       autocommit: { enable: true, interval: 100ms }   # the minimum. A crash repeats what was sent since the last commit
       message_marking: { after: true }
       error_backoff: { enabled: true, initial_interval: 1s, max_interval: 10s, max_elapsed_time: 0s }
+      # Progress is saved once per fetch, so keep fetches to a message or two
+      max_partition_fetch_size: 65536
       traces: { topics: ["${env:ENVIRONMENT}.sampled_spans"] }
   processors:
     batch: null
+    # Export sends one Kafka message per round trip to Honeycomb (about 200ms from
+    # Sydney), so each message needs to hold many spans, not one
+    batch/sampled: { timeout: 1s, send_batch_size: 200, send_batch_max_size: 200 }
     memory_limiter: { check_interval: 1s, limit_mib: 400, spike_limit_mib: 100 }
     tail_sampling:
       decision_wait: 5s      # a crash loses this much, until it's replayed
@@ -82,7 +87,6 @@ config:
     debug: null
     kafka:
       brokers: ["telemetry-kafka-bootstrap:9092"]
-      partition_traces_by_id: true
       traces: { topic: "${env:ENVIRONMENT}.sampled_spans" }
       producer: { required_acks: -1 }
       retry_on_failure: { max_interval: 10s, max_elapsed_time: 0s }
@@ -100,7 +104,7 @@ config:
       traces: null
       traces/sample:
         receivers: [kafka/raw]
-        processors: [memory_limiter, tail_sampling, transform/sample_rate]
+        processors: [memory_limiter, tail_sampling, transform/sample_rate, batch/sampled]
         exporters: [kafka]
       traces/export:
         receivers: [kafka/sampled]
