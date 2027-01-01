@@ -53,8 +53,9 @@ config:
   processors:
     batch: null
     # Export sends one Kafka message per round trip to Honeycomb (about 200ms from
-    # Sydney), so each message needs to hold many spans, not one
-    batch/sampled: { timeout: 1s, send_batch_size: 200, send_batch_max_size: 200 }
+    # Sydney), so each message needs to hold many spans, not one. A crash can send the
+    # message in progress twice, so not too many either
+    batch/sampled: { timeout: 1s, send_batch_size: 50, send_batch_max_size: 50 }
     memory_limiter: { check_interval: 1s, limit_mib: 400, spike_limit_mib: 100 }
     tail_sampling:
       decision_wait: 5s      # a crash loses this much, until it's replayed
