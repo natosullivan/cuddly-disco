@@ -182,6 +182,7 @@ A crash needs someone to notice it. That check isn't built yet: for now, look fo
 
 | Policy, in order | Keep | `SampleRate` |
 |---|---:|---:|
+| `health-probes`: requests to `/api/health` | 0% | |
 | `errors`: any span with error status | 100% | 1 |
 | `slow`: longer than 500ms | 100% | 1 |
 | `branch`: `cuddly_disco.default_version` is `"false"` on any span | 100% | 1 |
