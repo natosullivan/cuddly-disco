@@ -11,3 +11,9 @@ environments: [dev, prod]
 # A PR that changes anything in this app's folder gets one.
 branchDeployments:
   enabled: true
+
+# Trace every request without code changes. The platform injects the
+# OpenTelemetry SDK for this language when a pod starts.
+autoInstrumentation:
+  enabled: true
+  language: python

@@ -19,3 +19,7 @@ branchDeployments:
   enabled: false         # Dev only: deploy a version per labelled PR
   requeueAfterSeconds: 180
   githubTokenSecret: github-token   # Secret in the argocd namespace with key "token"
+
+autoInstrumentation:
+  enabled: false         # Trace the app without code changes (OpenTelemetry)
+  language: ""           # nodejs | python: which SDK to inject

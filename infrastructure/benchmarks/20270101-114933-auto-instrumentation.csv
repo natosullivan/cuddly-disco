@@ -1,0 +1,19 @@
+label,cluster,provider,namespace,pods,mem_mib,cpu_m,req_cpu_m,req_mem_mib
+auto-instrumentation,dev,k3d,argocd,5,408.8,11.8,0.0,0.0
+auto-instrumentation,dev,k3d,observability,2,204.4,4.0,70.0,160.0
+auto-instrumentation,dev,k3d,istio-system,2,148.2,6.9,150.0,256.0
+auto-instrumentation,dev,k3d,kube-system,3,115.0,11.6,200.0,140.0
+auto-instrumentation,dev,k3d,backend,1,83.5,30.8,50.0,64.0
+auto-instrumentation,dev,k3d,frontend,1,70.2,12.6,50.0,64.0
+auto-instrumentation,dev,k3d,(node overhead),0,1662.9,,,
+auto-instrumentation,mgmt,k3d,observability,6,1180.9,276.9,350.0,1280.0
+auto-instrumentation,mgmt,k3d,argocd,5,446.6,22.0,100.0,368.0
+auto-instrumentation,mgmt,k3d,kube-system,3,96.6,10.8,200.0,140.0
+auto-instrumentation,mgmt,k3d,(node overhead),0,1075.5,,,
+auto-instrumentation,prod,k3d,argocd,5,376.8,12.4,0.0,0.0
+auto-instrumentation,prod,k3d,observability,2,208.9,7.0,70.0,160.0
+auto-instrumentation,prod,k3d,istio-system,2,168.5,6.9,150.0,256.0
+auto-instrumentation,prod,k3d,kube-system,3,108.5,8.9,200.0,140.0
+auto-instrumentation,prod,k3d,backend,1,83.1,31.3,100.0,128.0
+auto-instrumentation,prod,k3d,frontend,1,58.0,10.1,100.0,128.0
+auto-instrumentation,prod,k3d,(node overhead),0,1556.2,,,

@@ -40,8 +40,9 @@ mgmt never deploys a team app, but it does run one thing itself: the central hal
 telemetry pipeline (Kafka and a processor each for dev and prod), from
 `platform/appsets/observability-central.yaml`. It lives there to save laptop memory.
 
-The agents on dev and prod follow the normal layering: `platform/appsets/platform-config.yaml`
-puts an `otel-agent` Application on each cluster, and that cluster's ArgoCD deploys it.
+The agents and the OpenTelemetry Operator on dev and prod follow the normal layering: `platform/appsets/platform-config.yaml`
+puts `otel-agent` and `otel-operator` Applications on each cluster, and that cluster's ArgoCD
+deploys them.
 
 If mgmt is down, apps are unaffected and agents hold spans on disk until it's back.
 See [Observability Design](./OBSERVABILITY-DESIGN.md).
@@ -61,6 +62,10 @@ environments: [dev, prod]      # clusters the app runs on
 
 branchDeployments:             # dev only
   enabled: true
+
+autoInstrumentation:           # optional: trace every request
+  enabled: true
+  language: nodejs             # nodejs | python
 ```
 
 A PR gets a branch deployment of the app when it changes anything in the app's
@@ -77,6 +82,33 @@ The app's chart must:
   (branch deployments set these)
 - if it has an HTTPRoute, add an `X-Version: <version.name>` header match when
   `version.isDefault` is false
+- add `podAnnotations` to its pods, if it uses `autoInstrumentation`
+
+## Auto-Instrumentation
+
+With `autoInstrumentation.enabled`, every instance of the app is traced, in dev and prod,
+with no change to its code or image. Traces go through the
+[telemetry pipeline](./OBSERVABILITY-DESIGN.md) to Honeycomb.
+
+1. `platform/app-config` turns the setting into pod annotations, on the main instance and
+   on branch deployments.
+2. The OpenTelemetry Operator on that cluster (`platform/observability/operator/values.yaml`)
+   sees the annotations when a pod is created, and adds the SDK for that language.
+3. The SDK sends spans to the cluster's agent.
+
+Branch deployments share their app's dataset in Honeycomb. Filter by `cuddly_disco.version`,
+which is `main` or the branch name. Every branch trace is kept.
+
+**Only new pods are traced.** A pod created while the operator is down or not yet installed
+starts normally, without tracing, and stays that way until it restarts. `deploy-clusters.sh`
+restarts any app this happens to, and the smoke tests check for it. The same goes for turning
+the setting on for the first time on a new cluster, or changing the operator's settings:
+
+```bash
+KUBECONFIG=~/.kube/cuddly-disco-dev kubectl rollout restart deployment frontend -n frontend
+```
+
+Single-cluster mode has no operator, so nothing is traced there.
 
 ## Naming
 

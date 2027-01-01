@@ -1,0 +1,47 @@
+# OpenTelemetry Operator for dev and prod. It injects the OpenTelemetry SDK into
+# pods that ask for it by annotation. Apps ask through autoInstrumentation in
+# their config.yaml; platform/app-config turns that into the annotations.
+fullnameOverride: otel-operator
+manager:
+  resources:
+    requests: { cpu: 20m, memory: 64Mi }
+    limits: { memory: 256Mi }
+admissionWebhooks:
+  # A pod still starts, without tracing, if the operator is down
+  pods: { failurePolicy: Ignore }
+  # Self-signed certificate instead of cert-manager, to save memory. Every render
+  # makes a new one, so the ArgoCD Application keeps whichever was applied first.
+  certManager: { enabled: false }
+  autoGenerateCert: { enabled: true, certPeriodDays: 3650 }
+  # As hooks, ArgoCD would replace the Secret on each sync and break that
+  secretAnnotations:
+    helm.sh/hook: null
+    helm.sh/hook-delete-policy: null
+extraObjects:
+# The settings every instrumented app gets. In the operator's release, one wave
+# later, because it can't be created until the operator is running.
+- apiVersion: opentelemetry.io/v1alpha1
+  kind: Instrumentation
+  metadata:
+    name: default
+    namespace: observability
+    annotations:
+      argocd.argoproj.io/sync-wave: "1"
+      argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+  spec:
+    exporter:
+      endpoint: http://otel-agent.observability.svc.cluster.local:4318
+    propagators: [tracecontext, baggage]
+    # Record everything: the processor on mgmt decides what to keep
+    sampler: { type: parentbased_always_on }
+    env:
+    - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: http/protobuf }
+    - { name: OTEL_METRICS_EXPORTER, value: none }   # traces only
+    - { name: OTEL_LOGS_EXPORTER, value: none }
+    python:
+      env:
+      - { name: OTEL_PYTHON_FLASK_EXCLUDED_URLS, value: "/health$" }
+    nodejs:
+      env:
+      # By default it also asks cloud metadata services who it is, which slows startup
+      - { name: OTEL_NODE_RESOURCE_DETECTORS, value: "env,host,os" }

@@ -266,6 +266,9 @@ Without keys everything still runs, and the traces that would be sent wait in Ka
 ./platform/observability/replay/replay.sh dev 15m
 ```
 
+Apps are traced if their `config.yaml` turns on
+[auto-instrumentation](./PLATFORM-APPS.md#auto-instrumentation).
+
 See [Observability Design](./OBSERVABILITY-DESIGN.md) for how it works.
 
 ## Accessing Services

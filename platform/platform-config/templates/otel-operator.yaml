@@ -1,0 +1,49 @@
+{{- /* The OpenTelemetry Operator, which adds tracing to apps that set
+autoInstrumentation in their config.yaml. Deployed by the cluster's own ArgoCD. */ -}}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-operator
+  namespace: argocd
+  labels:
+    cuddly-disco.ai/platform: observability
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+  - repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-operator
+    targetRevision: {{ .Values.otelOperator.chartVersion }}
+    helm:
+      releaseName: otel-operator
+      valueFiles:
+      - $values/platform/observability/operator/values.yaml
+  - repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.gitRevision }}
+    ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  # The chart makes a new webhook certificate on every render: keep the first one
+  ignoreDifferences:
+  - kind: Secret
+    name: otel-operator-controller-manager-service-cert
+    jsonPointers: [/data]
+  - group: admissionregistration.k8s.io
+    kind: MutatingWebhookConfiguration
+    jqPathExpressions: ['.webhooks[]?.clientConfig.caBundle']
+  - group: admissionregistration.k8s.io
+    kind: ValidatingWebhookConfiguration
+    jqPathExpressions: ['.webhooks[]?.clientConfig.caBundle']
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    - RespectIgnoreDifferences=true
+    retry:
+      limit: 10
+      backoff: { duration: 5s, factor: 2, maxDuration: 3m }

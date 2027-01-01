@@ -26,6 +26,9 @@ image:
   tag: v1.1.1
   pullPolicy: IfNotPresent
 
+# Extra pod annotations (the platform sets these for auto-instrumentation)
+podAnnotations: {}
+
 # Number of replicas (overridden per environment)
 replicaCount: 1
 

@@ -62,6 +62,13 @@ config:
       num_traces: 50000
       decision_cache: { sampled_cache_size: 200000, non_sampled_cache_size: 200000 }
       policies:
+      # Kubernetes probes the frontend every few seconds. The backend's probes are
+      # excluded in its SDK, but the Node.js SDK has no setting for that
+      - name: health-probes
+        type: drop
+        drop:
+          drop_sub_policy:
+          - { name: path, type: string_attribute, string_attribute: { key: url.path, values: [/api/health] } }
       - { name: errors, type: status_code, status_code: { status_codes: [ERROR] } }
       - { name: slow, type: latency, latency: { threshold_ms: 500 } }
       - name: branch         # text, not boolean: it comes from OTEL_RESOURCE_ATTRIBUTES

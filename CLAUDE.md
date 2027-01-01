@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - **[CI/CD Pipeline](./docs/CI-CD.md)** - GitHub Actions workflow, semantic release, container publishing
 - **[Kubernetes Deployment](./docs/KUBERNETES-DEPLOYMENT.md)** - Infrastructure setup, single/multi-cluster deployment, troubleshooting
-- **[Platform Apps](./docs/PLATFORM-APPS.md)** - Layered ArgoCD (mgmt deploys config, clusters deploy apps), app registration via `config.yaml`, branch deployments (`X-Version` header, dev only), naming rules
+- **[Platform Apps](./docs/PLATFORM-APPS.md)** - Layered ArgoCD (mgmt deploys config, clusters deploy apps), app registration via `config.yaml`, auto-instrumentation setting, branch deployments (`X-Version` header, dev only), naming rules
 - **[Observability Design](./docs/OBSERVABILITY-DESIGN.md)** - Honeycomb + OpenTelemetry pipeline (agents in dev/prod, per-environment processors and a shared Kafka in mgmt), failure behaviour, replay, sampling, capacity, phased plan
 
 ## Project Overview

@@ -179,6 +179,18 @@ if [ "$CHECK_DEPLOYED_RESOURCES" = true ]; then
     fi
     echo ""
 
+    # Test 3c: Apps that ask for tracing got it (single mode has no operator)
+    if kubectl get instrumentation default -n observability &>/dev/null; then
+        echo "Checking auto-instrumentation..."
+        untraced=$(untraced_deployments)
+        if [ -z "$untraced" ]; then
+            print_test_result "PASS" "Every app with autoInstrumentation enabled is traced"
+        else
+            print_test_result "FAIL" "Not traced (restart to fix): $(echo "$untraced" | tr '\n' ';')"
+        fi
+        echo ""
+    fi
+
     # Test 4: Test backend API endpoints (via port-forward)
     echo "=========================================="
     echo "Testing Backend API Endpoints"

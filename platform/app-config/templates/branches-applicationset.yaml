@@ -49,6 +49,10 @@ spec:
           valueFiles:
           - values.yaml
           - values-dev.yaml
+          {{- if .Values.autoInstrumentation.enabled }}
+          valuesObject:
+            {{- include "app-config.instrumentationValues" (dict "root" . "version" $slug "default" "false") | nindent 12 }}
+          {{- end }}
           parameters:
           - name: version.name
             value: '{{ $slug }}'
