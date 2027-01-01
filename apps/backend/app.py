@@ -28,6 +28,4 @@ def health():
 
 
 if __name__ == '__main__':
-    # Set FLASK_DEBUG=1 for debug mode and reloading. Off by default: the reloader
-    # restarts the app in a child process, which breaks auto-instrumentation
-    app.run(host='0.0.0.0', port=5000)
+    app.run(host='0.0.0.0', port=5000, debug=True)
