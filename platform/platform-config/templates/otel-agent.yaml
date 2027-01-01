@@ -1,0 +1,38 @@
+{{- /* The OpenTelemetry agent, deployed by the cluster's own ArgoCD: the upstream
+chart, with values from this repo. */ -}}
+{{- if not (has .Values.environment (list "dev" "prod")) }}{{ fail "environment must be dev or prod" }}{{ end -}}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-agent
+  namespace: argocd
+  labels:
+    cuddly-disco.ai/platform: observability
+  finalizers:
+  - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  sources:
+  - repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    targetRevision: {{ .Values.otelAgent.chartVersion }}
+    helm:
+      releaseName: otel-agent
+      valueFiles:
+      - $values/platform/observability/agent/values.yaml
+      - $values/platform/observability/agent/values-{{ .Values.environment }}.yaml
+  - repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.gitRevision }}
+    ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 5
+      backoff: { duration: 5s, factor: 2, maxDuration: 3m }

@@ -1,0 +1,4 @@
+apiVersion: v2
+name: platform-config
+description: ArgoCD config mgmt puts on each cluster for platform components (not team apps)
+version: 0.1.0

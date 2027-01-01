@@ -1,0 +1,62 @@
+# OpenTelemetry agent for dev and prod. Receives spans from the gateway and the
+# apps, stamps the environment on them, and writes them to that environment's
+# topic in Kafka on mgmt. If Kafka is unreachable, spans wait in a queue on disk.
+mode: daemonset
+fullnameOverride: otel-agent
+image:
+  repository: otel/opentelemetry-collector-contrib
+  tag: 0.167.0
+service:
+  enabled: true
+presets:
+  kubernetesAttributes:
+    enabled: true
+# ENVIRONMENT is set in values-<env>.yaml
+podSecurityContext:
+  runAsUser: 0        # the queue is a hostPath, which is owned by root
+extraVolumes:
+- name: queue
+  hostPath: { path: /var/lib/otel-agent, type: DirectoryOrCreate }
+extraVolumeMounts:
+- { name: queue, mountPath: /queue }
+ports:
+  jaeger-compact: { enabled: false }
+  jaeger-thrift: { enabled: false }
+  jaeger-grpc: { enabled: false }
+  zipkin: { enabled: false }
+resources:
+  requests: { cpu: 50m, memory: 96Mi }
+  limits: { memory: 256Mi }
+config:
+  extensions:
+    file_storage: { directory: /queue, create_directory: true }
+  receivers:
+    jaeger: null
+    prometheus: null
+    zipkin: null
+  processors:
+    batch: null
+    memory_limiter: { check_interval: 1s, limit_mib: 200, spike_limit_mib: 50 }
+    # Set here, not by the apps, so an app can't claim the wrong environment
+    resource/environment:
+      attributes:
+      - { key: deployment.environment, value: "${env:ENVIRONMENT}", action: upsert }
+      - { key: k8s.cluster.name, value: "${env:ENVIRONMENT}", action: upsert }
+  exporters:
+    debug: null
+    kafka:
+      brokers: ["k3d-mgmt-server-0:30092"]
+      partition_traces_by_id: true     # a trace's spans all reach one processor
+      traces: { topic: "${env:ENVIRONMENT}.otlp_spans" }
+      producer: { required_acks: -1 }
+      retry_on_failure: { max_interval: 10s, max_elapsed_time: 0s }   # never give up
+      sending_queue: { storage: file_storage, queue_size: 20000 }
+  service:
+    extensions: [health_check, file_storage]
+    pipelines:
+      logs: null
+      metrics: null
+      traces:
+        receivers: [otlp]
+        processors: [memory_limiter, resource/environment]
+        exporters: [kafka]

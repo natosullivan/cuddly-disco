@@ -1,0 +1,7 @@
+# Set by the mgmt "platform-config" ApplicationSet
+environment: ""        # dev | prod
+gitRevision: HEAD
+repoURL: https://github.com/natosullivan/cuddly-disco.git
+
+otelAgent:
+  chartVersion: 0.185.2

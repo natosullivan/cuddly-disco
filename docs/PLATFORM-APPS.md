@@ -34,6 +34,18 @@ it isn't a single point of failure. The config lives on each cluster, so if mgmt
 down the cluster's ArgoCD keeps syncing from git: new versions still roll out to dev
 and fixes still reach prod. Deleting the mgmt cluster doesn't touch dev or prod.
 
+## Exception: Platform Infrastructure on mgmt
+
+mgmt never deploys a team app, but it does run one thing itself: the central half of the
+telemetry pipeline (Kafka and a processor each for dev and prod), from
+`platform/appsets/observability-central.yaml`. It lives there to save laptop memory.
+
+The agents on dev and prod follow the normal layering: `platform/appsets/platform-config.yaml`
+puts an `otel-agent` Application on each cluster, and that cluster's ArgoCD deploys it.
+
+If mgmt is down, apps are unaffected and agents hold spans on disk until it's back.
+See [Observability Design](./OBSERVABILITY-DESIGN.md).
+
 ## Registering an App
 
 Everything about an app lives in its folder, `apps/<app>/`. Next to the code and

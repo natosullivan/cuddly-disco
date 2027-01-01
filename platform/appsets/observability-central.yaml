@@ -1,0 +1,135 @@
+# Runs on mgmt and deploys INTO mgmt: the one exception to "mgmt never runs a
+# workload" (docs/PLATFORM-APPS.md). Kafka is shared by dev and prod to save laptop
+# memory; each environment has its own processor and topics.
+# These sync in any order: the Kafka app retries until Strimzi's CRDs exist, and
+# the processors wait for the topics.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: strimzi
+  namespace: argocd
+  labels:
+    cuddly-disco.ai/platform: observability
+spec:
+  project: default
+  sources:
+  - repoURL: quay.io/strimzi-helm
+    chart: strimzi-kafka-operator
+    targetRevision: 1.4.0
+    helm:
+      releaseName: strimzi
+      valueFiles:
+      - $values/platform/observability/kafka/strimzi-values.yaml
+  - repoURL: https://github.com/natosullivan/cuddly-disco.git
+    targetRevision: HEAD
+    ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - ServerSideApply=true
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: telemetry-kafka
+  namespace: argocd
+  labels:
+    cuddly-disco.ai/platform: observability
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/natosullivan/cuddly-disco.git
+    targetRevision: HEAD
+    path: platform/observability/kafka
+    directory:
+      include: '{kafka,topics}.yaml'
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    - SkipDryRunOnMissingResource=true
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-processor-dev
+  namespace: argocd
+  labels:
+    cuddly-disco.ai/platform: observability
+spec:
+  project: default
+  sources:
+  - repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    targetRevision: 0.185.2
+    helm:
+      releaseName: otel-processor-dev
+      valueFiles:
+      - $values/platform/observability/processor/values.yaml
+      - $values/platform/observability/processor/values-dev.yaml
+  - repoURL: https://github.com/natosullivan/cuddly-disco.git
+    targetRevision: HEAD
+    ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: otel-processor-prod
+  namespace: argocd
+  labels:
+    cuddly-disco.ai/platform: observability
+spec:
+  project: default
+  sources:
+  - repoURL: https://open-telemetry.github.io/opentelemetry-helm-charts
+    chart: opentelemetry-collector
+    targetRevision: 0.185.2
+    helm:
+      releaseName: otel-processor-prod
+      valueFiles:
+      - $values/platform/observability/processor/values.yaml
+      - $values/platform/observability/processor/values-prod.yaml
+  - repoURL: https://github.com/natosullivan/cuddly-disco.git
+    targetRevision: HEAD
+    ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+    retry:
+      limit: 10
+      backoff: { duration: 10s, factor: 2, maxDuration: 3m }

@@ -390,6 +390,14 @@ deploy_apps_multi_mode() {
     sed "s#revision: HEAD#revision: ${GIT_REVISION}#; s#targetRevision: HEAD#targetRevision: ${GIT_REVISION}#; s#value: HEAD#value: ${GIT_REVISION}#" \
         "$SCRIPT_DIR/../platform/appsets/app-config.yaml" | kubectl apply -f -
 
+    # Telemetry pipeline: agents on dev/prod, Kafka and the processors on mgmt
+    print_msg "$CYAN" "→ Deploying platform config and the telemetry pipeline (revision: $GIT_REVISION)..."
+    local f
+    for f in platform-config observability-central; do
+        sed "s#targetRevision: HEAD#targetRevision: ${GIT_REVISION}#; s#value: HEAD#value: ${GIT_REVISION}#" \
+            "$SCRIPT_DIR/../platform/appsets/$f.yaml" | kubectl apply -f -
+    done
+
     print_msg "$CYAN" "→ Waiting for ApplicationSet to generate applications..."
     sleep 10
 

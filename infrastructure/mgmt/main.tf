@@ -27,7 +27,8 @@ module "argocd" {
     controller = {
       resources = {
         requests = { cpu = "50m", memory = "192Mi" }
-        limits   = { memory = "512Mi" }
+        # 512Mi was OOM-killed once mgmt also managed the telemetry pipeline
+        limits = { memory = "1Gi" }
       }
     }
     repoServer = {
@@ -65,4 +66,38 @@ module "argocd" {
       }
     }
   })
+}
+
+# -----------------------------------------------------------------------------
+# Observability: the namespace and Honeycomb keys for the processors that mgmt's
+# ArgoCD deploys (platform/appsets/observability-central.yaml).
+# -----------------------------------------------------------------------------
+
+resource "kubernetes_namespace" "observability" {
+  metadata {
+    name = "observability"
+  }
+
+  depends_on = [module.k8s]
+}
+
+locals {
+  honeycomb_api_keys = {
+    dev  = var.honeycomb_api_key_dev
+    prod = var.honeycomb_api_key_prod
+  }
+}
+
+# Without a key the processor still runs, and kept traces wait in Kafka
+resource "kubernetes_secret" "honeycomb" {
+  for_each = toset([for env, key in local.honeycomb_api_keys : env if nonsensitive(key != "")])
+
+  metadata {
+    name      = "honeycomb-${each.key}"
+    namespace = kubernetes_namespace.observability.metadata[0].name
+  }
+
+  data = {
+    HONEYCOMB_API_KEY = local.honeycomb_api_keys[each.key]
+  }
 }
