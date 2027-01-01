@@ -8,6 +8,31 @@ data:
     receivers: { otlp: { protocols: { grpc: { endpoint: 0.0.0.0:4317 } } } }
     exporters: { file: { path: /out/spans.json, append: true } }
     service: { pipelines: { traces: { receivers: [otlp], exporters: [file] } } }
+  # Honeycomb is about 200ms away. Without this, slow exports go unnoticed
+  delay.py: |
+    import asyncio
+    async def copy(src, dst, wait):
+        loop, q = asyncio.get_running_loop(), asyncio.Queue()
+        async def read():
+            while True:
+                data = await src.read(65536)
+                await q.put((loop.time() + wait, data))
+                if not data: return
+        task = asyncio.create_task(read())
+        try:
+            while True:
+                due, data = await q.get()
+                await asyncio.sleep(max(0, due - loop.time()))
+                if not data: break
+                dst.write(data); await dst.drain()
+        finally:
+            task.cancel(); dst.close()
+    async def serve(r, w):
+        r2, w2 = await asyncio.open_connection("127.0.0.1", 4317)
+        await asyncio.gather(copy(r, w2, 0.1), copy(r2, w, 0.1), return_exceptions=True)
+    async def main():
+        await (await asyncio.start_server(serve, "0.0.0.0", 4318)).serve_forever()
+    asyncio.run(main())
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -25,6 +50,10 @@ spec:
         args: [--config=/conf/config.yaml]
         securityContext: { runAsUser: 0 }
         volumeMounts: [{ name: conf, mountPath: /conf }, { name: out, mountPath: /out }]
+      - name: delay
+        image: python:3.11-slim
+        command: [python, /conf/delay.py]
+        volumeMounts: [{ name: conf, mountPath: /conf }]
       volumes:
       - { name: conf, configMap: { name: fake-honeycomb } }
       # On the node, so it survives the outage test and an mgmt restart
@@ -51,4 +80,4 @@ spec:
 apiVersion: v1
 kind: Service
 metadata: { name: fake-honeycomb, namespace: observability }
-spec: { selector: { app: fake-honeycomb }, ports: [{ port: 4317 }] }
+spec: { selector: { app: fake-honeycomb }, ports: [{ port: 4317, targetPort: 4318 }] }
