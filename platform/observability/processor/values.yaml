@@ -62,7 +62,7 @@ config:
         type: drop
         drop:
           drop_sub_policy:
-          - { name: path, type: string_attribute, string_attribute: { key: http.target, values: [/api/health] } }
+          - { name: path, type: string_attribute, string_attribute: { key: url.path, values: [/api/health] } }
       - { name: errors, type: status_code, status_code: { status_codes: [ERROR] } }
       - { name: slow, type: latency, latency: { threshold_ms: 500 } }
       - name: branch         # text, not boolean: it comes from OTEL_RESOURCE_ATTRIBUTES
